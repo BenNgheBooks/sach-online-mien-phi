@@ -82,6 +82,53 @@
   }
 </style>
 
+  <div class="thanh-tim-kiem">
+  <input id="tim-sach" type="search" placeholder="Tìm sách (vd: dac nhan tam, quy...)">
+</div>
+
+<style>
+  .thanh-tim-kiem {
+    display: flex;
+    justify-content: flex-end;
+    margin: 0 auto 18px;
+    max-width: 1100px;
+  }
+  #tim-sach {
+    width: 280px;
+    max-width: 100%;
+    padding: 9px 14px;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    font-size: 14px;
+  }
+</style>
+
+<script>
+  const boDau = (s) => s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const oTim = document.getElementById("tim-sach");
+  const cacSach = document.querySelectorAll(".item-sach");
+
+  oTim.addEventListener("input", () => {
+    const q = boDau(oTim.value);
+    const tuKhoa = q ? q.split(" ") : [];
+
+    cacSach.forEach((item) => {
+      const tenSach = boDau(item.textContent);
+      // Khớp nếu mọi từ khóa xuất hiện dạng chuỗi con (chịu được thiếu/dư chữ nhẹ)
+      const khop = tuKhoa.every((tu) => tenSach.includes(tu));
+      item.style.display = khop ? "" : "none";
+    });
+  });
+</script>
+
 <div class="tu-sach">
   <div class="item-sach">
     <a class="sach" href="Dac Nhan Tam.pdf" target="_blank">
