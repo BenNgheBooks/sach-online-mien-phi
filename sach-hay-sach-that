@@ -1,0 +1,1903 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bến Nghé Books — Đọc sách điện tử miễn phí</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #111315;
+      --surface: #1b1e23;
+      --card: #23272f;
+      --card-hover: #2c313b;
+      --accent: #17b890;
+      --accent-hover: #139d7b;
+      --gold: #f5b942;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --border: rgba(255, 255, 255, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+      scroll-behavior: smooth;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #14171c; }
+    ::-webkit-scrollbar-thumb { background: #323741; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #454c5a; }
+
+    /* Highlight Note Colors */
+    mark.note-yellow { background: rgba(245, 185, 66, 0.35); color: inherit; padding: 1px 3px; border-radius: 4px; border-bottom: 2px solid #f5b942; cursor: pointer; }
+    mark.note-green { background: rgba(23, 184, 144, 0.35); color: inherit; padding: 1px 3px; border-radius: 4px; border-bottom: 2px solid #17b890; cursor: pointer; }
+    mark.note-pink { background: rgba(244, 114, 182, 0.35); color: inherit; padding: 1px 3px; border-radius: 4px; border-bottom: 2px solid #f472b6; cursor: pointer; }
+
+    /* Reader Typography */
+    .reader-serif { font-family: 'Merriweather', Georgia, serif; }
+    .reader-light { background: #f8f5ef !important; color: #1f242d !important; }
+    .reader-light .reader-surface { background: #ffffff !important; color: #1f242d !important; border-color: rgba(0,0,0,0.09) !important; }
+    .reader-light .reader-muted { color: #5b6472 !important; }
+
+    /* Book Card Hover */
+    .book-card {
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .book-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+      border-color: rgba(23, 184, 144, 0.45);
+    }
+
+    /* Carousel */
+    .carousel-slide {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.6s ease;
+    }
+    .carousel-slide.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Toast */
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .toast-anim { animation: slideUp 0.25s ease forwards; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="toast-root" class="fixed bottom-5 right-5 z-[200] flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+  (function () {
+    'use strict';
+
+    const STORAGE_KEY = 'ben_nghe_books_v3_db';
+    const SESSION_KEY = 'ben_nghe_books_v3_session';
+
+    // Helper: Generate crisp inline SVG book cover data URL (works offline, never breaks)
+    function makeCover(title, author, c1, c2, badgeText = 'BẾN NGHÉ') {
+      const safeT = String(title).replace(/[<>&"]/g, '');
+      const safeA = String(author).replace(/[<>&"]/g, '');
+      const words = safeT.split(' ');
+      const lines = [];
+      let cur = '';
+      for (const w of words) {
+        if ((cur + ' ' + w).trim().length > 15) { lines.push(cur.trim()); cur = w; }
+        else { cur += ' ' + w; }
+      }
+      if (cur.trim()) lines.push(cur.trim());
+      const titleSvg = lines.slice(0, 4).map((ln, i) =>
+        `<text x="32" y="${175 + i * 38}" fill="#ffffff" font-size="28" font-weight="800" font-family="Inter, sans-serif">${ln}</text>`
+      ).join('');
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="510" viewBox="0 0 360 510">
+        <defs>
+          <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="${c1}"/>
+            <stop offset="100%" stop-color="${c2}"/>
+          </linearGradient>
+        </defs>
+        <rect width="360" height="510" rx="14" fill="url(#g)"/>
+        <circle cx="305" cy="95" r="105" fill="#17b890" fill-opacity="0.14"/>
+        <circle cx="55" cy="430" r="120" fill="#f5b942" fill-opacity="0.10"/>
+        <rect x="18" y="18" width="324" height="474" rx="10" fill="none" stroke="#f5b942" stroke-opacity="0.45" stroke-width="1.5"/>
+        <text x="32" y="58" fill="#f5b942" font-size="12" font-weight="800" letter-spacing="2" font-family="Inter, sans-serif">${badgeText}</text>
+        <line x1="32" y1="74" x2="96" y2="74" stroke="#17b890" stroke-width="3" stroke-linecap="round"/>
+        ${titleSvg}
+        <text x="32" y="458" fill="#e5e7eb" font-size="15" font-weight="600" font-family="Inter, sans-serif">${safeA}</text>
+        <text x="32" y="478" fill="#17b890" font-size="11" font-weight="700" font-family="Inter, sans-serif">Tủ sách điện tử miễn phí</text>
+      </svg>`;
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    function makeBannerSvg(headline, sub, c1, c2, accent) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="512" viewBox="0 0 1920 512">
+        <defs>
+          <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="${c1}"/>
+            <stop offset="55%" stop-color="${c2}"/>
+            <stop offset="100%" stop-color="#111315"/>
+          </linearGradient>
+        </defs>
+        <rect width="1920" height="512" fill="url(#bg)"/>
+        <circle cx="1520" cy="256" r="360" fill="${accent}" fill-opacity="0.12"/>
+        <circle cx="1640" cy="140" r="180" fill="#f5b942" fill-opacity="0.10"/>
+        <path d="M1260 40 L1760 40 L1660 472 L1160 472 Z" fill="#ffffff" fill-opacity="0.03"/>
+        <g transform="translate(1320, 90) rotate(5)">
+          <rect x="0" y="0" width="230" height="320" rx="16" fill="#1b1e23" stroke="#f5b942" stroke-opacity="0.45" stroke-width="2"/>
+          <rect x="22" y="28" width="80" height="6" rx="3" fill="${accent}"/>
+          <text x="22" y="96" fill="#ffffff" font-size="24" font-weight="800" font-family="Inter, sans-serif">${headline.slice(0, 14)}</text>
+          <text x="22" y="286" fill="#9ca3af" font-size="14" font-family="Inter, sans-serif">Bến Nghé Books</text>
+        </g>
+        <g transform="translate(1480, 130) rotate(-4)">
+          <rect x="0" y="0" width="230" height="320" rx="16" fill="#23272f" stroke="${accent}" stroke-opacity="0.6" stroke-width="2"/>
+          <rect x="22" y="28" width="60" height="6" rx="3" fill="#f5b942"/>
+          <text x="22" y="102" fill="#ffffff" font-size="22" font-weight="800" font-family="Inter, sans-serif">MIỄN PHÍ</text>
+          <text x="22" y="138" fill="${accent}" font-size="18" font-weight="700" font-family="Inter, sans-serif">100% EBOOK</text>
+          <text x="22" y="286" fill="#9ca3af" font-size="14" font-family="Inter, sans-serif">${sub.slice(0, 22)}</text>
+        </g>
+      </svg>`;
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatNumber(n) {
+      return Number(n || 0).toLocaleString('vi-VN');
+    }
+
+    // Default Seed Database
+    function getDefaultDB() {
+      return {
+        topBanner: {
+          enabled: true,
+          title: 'BẾN NGHÉ BOOKS — KHO SÁCH ĐIỆN TỬ MIỄN PHÍ 100%',
+          badge: 'KHÁM PHÁ NGAY',
+          link: 'https://bennghebooks.vn',
+          imageUrl: '',
+          bgStart: '#0f2f2b',
+          bgEnd: '#1b1e23'
+        },
+        heroConfig: {
+          autoPlay: true,
+          intervalSec: 5
+        },
+        heroSlides: [
+          {
+            id: 1,
+            title: 'Khởi Nghiệp Tinh Gọn',
+            subtitle: 'Tư duy xây dựng sản phẩm, kiểm chứng giả thuyết nhanh và phát triển bền vững trong kỷ nguyên số.',
+            cta: 'Đọc ngay',
+            link: '#book-1',
+            imageUrl: makeBannerSvg('KHỞI NGHIỆP', 'Tư duy tinh gọn', '#0f2f2a', '#1b263b', '#17b890')
+          },
+          {
+            id: 2,
+            title: 'Đừng Chạy Theo Số Đông',
+            subtitle: 'Tỉnh táo trước tiếng ồn của đám đông, làm chủ thời gian và thiết kế cuộc sống có chủ đích.',
+            cta: 'Khám phá',
+            link: '#book-2',
+            imageUrl: makeBannerSvg('TƯ DUY ĐỘC LẬP', 'Phát triển bản thân', '#2a1f12', '#1b1e23', '#f5b942')
+          },
+          {
+            id: 3,
+            title: 'Bản Tin & Review Bến Nghé',
+            subtitle: 'Cập nhật bài viết tóm tắt sách chuyên sâu, xu hướng xuất bản và góc nhìn từ đội ngũ biên tập.',
+            cta: 'Xem blog',
+            link: 'https://bennghebooks.vn',
+            imageUrl: makeBannerSvg('BẾN NGHÉ BLOG', 'Tóm tắt sách hay', '#14213d', '#1b1e23', '#17b890')
+          }
+        ],
+        menus: [
+          { id: 1, label: 'Sách điện tử', type: 'internal', target: 'ebooks' },
+          { id: 2, label: 'Tóm tắt sách', type: 'external', target: 'https://bennghebooks.vn/tom-tat-sach' },
+          { id: 3, label: 'Thông tin sách', type: 'external', target: 'https://bennghebooks.vn/tin-tuc' }
+        ],
+        categories: [
+          { id: 'cat-kd', name: 'Sách Kinh Doanh', showOnHome: true, homeLimit: 6 },
+          { id: 'cat-mkt', name: 'Sách Marketing', showOnHome: true, homeLimit: 6 },
+          { id: 'cat-kn', name: 'Kỹ Năng Sống', showOnHome: true, homeLimit: 6 },
+          { id: 'cat-pt', name: 'Phát Triển Bản Thân', showOnHome: true, homeLimit: 6 }
+        ],
+        books: [
+          {
+            id: 1,
+            title: 'Khởi Nghiệp Tinh Gọn',
+            author: 'Eric Ries',
+            categoryId: 'cat-kd',
+            views: 1542,
+            isNew: true,
+            isRecommended: true,
+            cover: makeCover('Khởi Nghiệp Tinh Gọn', 'Eric Ries', '#0f3d33', '#17202a', 'KINH DOANH'),
+            banner: makeBannerSvg('KHỞI NGHIỆP', 'Eric Ries', '#0f3d33', '#1b1e23', '#17b890'),
+            description: 'Cuốn sách kinh điển giúp người sáng lập giảm thiểu rủi ro thông qua vòng lặp Tạo dựng – Đo lường – Học hỏi. Thay vì mất hàng năm hoàn thiện sản phẩm trong im lặng, hãy sớm đưa phiên bản khả dụng tối thiểu (MVP) đến tay độc giả và khách hàng.',
+            chapters: [
+              {
+                id: 'c1',
+                title: 'Chương 1: Khởi đầu & Tư duy tinh gọn',
+                pages: [
+                  'Trong môi trường khởi nghiệp đầy bất định, kẻ thù lớn nhất không phải là đối thủ cạnh tranh mà là việc bỏ ra nhiều tháng trời xây dựng thứ không ai thực sự cần đến.\n\nTư duy tinh gọn bắt đầu từ một câu hỏi rất giản dị: giả thuyết quan trọng nhất mà mô hình của bạn đang dựa vào là gì, và cách nhanh nhất để kiểm chứng nó ngoài đời thực ra sao?',
+                  'Thay vì đo lường tiến độ bằng số giờ làm việc hay số tính năng đã viết xong, hãy đo lường bằng “học hỏi đã kiểm chứng”. Mỗi lần phản hồi từ người dùng giúp bạn hiểu rõ hơn nhu cầu thật, bạn đang tiến gần hơn một bước tới sản phẩm phù hợp với thị trường.',
+                  'Một tổ chức nhỏ gọn luôn có lợi thế tốc độ. Khi giữ quy trình thử nghiệm ngắn gọn, chi phí sai sót được thu nhỏ tối đa và đội ngũ luôn sẵn sàng điều chỉnh hướng đi ngay khi số liệu lên tiếng.'
+                ]
+              },
+              {
+                id: 'c2',
+                title: 'Chương 2: Sản phẩm khả dụng tối thiểu (MVP)',
+                pages: [
+                  'MVP không phải là một sản phẩm làm cẩu thả. Nó là phiên bản tối giản nhất đủ để bạn hoàn thành trọn vẹn một vòng học hỏi với khách hàng đầu tiên.\n\nVí dụ, khi xây dựng một trang web đọc sách, thay vì làm ngay 50 tính năng phức tạp, bạn có thể ra mắt giao diện đọc mượt, vài cuốn sách chọn lọc và trang quản trị gọn gàng để kiểm chứng thói quen đọc.',
+                  'Khi những độc giả đầu tiên quay lại và gửi phản hồi, bạn sẽ biết chính xác mình nên đầu tư công sức vào tính năng ghi chú, mục lục hay cộng đồng hỏi đáp.'
+                ]
+              }
+            ]
+          },
+          {
+            id: 2,
+            title: 'Đừng Chạy Theo Số Đông',
+            author: 'Kiên Trần',
+            categoryId: 'cat-pt',
+            views: 2180,
+            isNew: true,
+            isRecommended: true,
+            cover: makeCover('Đừng Chạy Theo Số Đông', 'Kiên Trần', '#1e293b', '#0f172a', 'TƯ DUY'),
+            banner: makeBannerSvg('SỐ ĐÔNG', 'Kiên Trần', '#1e293b', '#111315', '#f5b942'),
+            description: 'Chúng ta thường tin rằng con đường được nhiều người chọn hẳn là con đường đúng đắn. Cuốn sách đặt lại câu hỏi thẳng thắn về thói quen bận rộn, áp lực đồng trang lứa và cách tự thiết kế cuộc sống có chủ đích.',
+            chapters: [
+              {
+                id: 'c1',
+                title: 'Chương 1: Bạn và đàn kiến',
+                pages: [
+                  'Hãy quan sát một đàn kiến di chuyển. Chúng đi theo dấu mùi của con đi trước một cách tuyệt đối. Nhưng chỉ cần một biến cố nhỏ cắt ngang dấu mùi, cả đàn có thể đi vòng tròn không lối thoát.\n\nCon người trong xã hội hiện đại đôi khi cũng chạy theo cùng một nhịp điệu quen thuộc: học theo số đông, chọn nghề theo số đông, mua sắm theo số đông.',
+                  'Bước đầu tiên để lấy lại quyền tự chủ là tạm dừng tiếng ồn xung quanh. Dành mỗi ngày 30 phút đọc sách và viết xuống suy nghĩ thật của mình sẽ giúp bạn nhìn rõ đâu là mục tiêu do chính bạn chọn.'
+                ]
+              },
+              {
+                id: 'c2',
+                title: 'Chương 2: Sự thật về bận rộn',
+                pages: [
+                  'Bận rộn không đồng nghĩa với hiệu quả. Một lịch trình kín đặc các cuộc họp và thông báo điện thoại thường chỉ tạo ra cảm giác an toàn giả tạo.\n\nNgười làm việc sâu luôn biết bảo vệ khoảng thời gian tĩnh lặng cho việc đọc, suy ngẫm và tạo ra giá trị dài hạn.'
+                ]
+              }
+            ]
+          },
+          {
+            id: 3,
+            title: 'Chiến Lược Marketing Số',
+            author: 'Bến Nghé Studio',
+            categoryId: 'cat-mkt',
+            views: 1295,
+            isNew: true,
+            isRecommended: true,
+            cover: makeCover('Chiến Lược Marketing Số', 'Bến Nghé Studio', '#1b3a4b', '#14213d', 'MARKETING'),
+            banner: makeBannerSvg('MARKETING SỐ', 'Bến Nghé Studio', '#1b3a4b', '#111315', '#17b890'),
+            description: 'Hướng dẫn thực chiến xây dựng phễu nội dung, kéo traffic tự nhiên từ blog về hệ sinh thái đọc sách và biến người ghé thăm lần đầu thành độc giả trung thành.',
+            chapters: [
+              {
+                id: 'c1',
+                title: 'Chương 1: Chân dung độc giả & giá trị cốt lõi',
+                pages: [
+                  'Marketing bền vững bắt đầu từ sự thấu hiểu. Trước khi chạy quảng cáo hay viết tiêu đề giật gân, hãy trả lời rõ ràng: bạn đang giải quyết nỗi đau nào cho độc giả?\n\nVới một tủ sách trực tuyến, giá trị cốt lõi chính là tốc độ truy cập, trải nghiệm đọc dễ chịu trên mắt và nội dung chọn lọc đáng tin cậy.',
+                  'Khi bài viết blog trên trang chính cung cấp góc nhìn sắc sảo, đường dẫn quay về tủ sách miễn phí sẽ trở thành lời mời tự nhiên thay vì quảng cáo gượng ép.'
+                ]
+              }
+            ]
+          },
+          {
+            id: 4,
+            title: 'Tư Duy Đọc Sâu',
+            author: 'Trần Minh',
+            categoryId: 'cat-kn',
+            views: 980,
+            isNew: false,
+            isRecommended: false,
+            cover: makeCover('Tư Duy Đọc Sâu', 'Trần Minh', '#2d1e2f', '#1b1e23', 'KỸ NĂNG'),
+            banner: makeBannerSvg('ĐỌC SÂU', 'Trần Minh', '#2d1e2f', '#111315', '#f5b942'),
+            description: 'Cách ghi chú thông minh, tô màu luận điểm chính và biến kiến thức trong sách thành hành động cụ thể mỗi ngày.',
+            chapters: [
+              {
+                id: 'c1',
+                title: 'Chương 1: Đọc chậm để nhớ lâu',
+                pages: [
+                  'Đọc lướt 50 cuốn sách mỗi năm nhưng không áp dụng được ý nào sẽ không giá trị bằng việc đọc kỹ 5 cuốn và ghi chú cẩn thận.\n\nHãy bôi đen những câu khiến bạn dừng lại suy nghĩ, viết thêm một dòng cảm nhận ngắn bằng ngôn ngữ của chính mình.'
+                ]
+              }
+            ]
+          },
+          {
+            id: 5,
+            title: 'Kể Chuyện Thương Hiệu',
+            author: 'Lê Hà',
+            categoryId: 'cat-mkt',
+            views: 1120,
+            isNew: false,
+            isRecommended: true,
+            cover: makeCover('Kể Chuyện Thương Hiệu', 'Lê Hà', '#3a2618', '#1b1e23', 'MARKETING'),
+            banner: makeBannerSvg('STORYTELLING', 'Lê Hà', '#3a2618', '#111315', '#f5b942'),
+            description: 'Nghệ thuật dùng câu chuyện gốc để tạo kết nối cảm xúc mạnh mẽ giữa tác giả, thương hiệu và cộng đồng độc giả.',
+            chapters: [
+              {
+                id: 'c1',
+                title: 'Chương 1: Vì sao não bộ yêu thích câu chuyện',
+                pages: [
+                  'Số liệu giúp thuyết phục lý trí, nhưng câu chuyện mới là thứ đánh thức cảm xúc và khiến người nghe nhớ lâu.\n\nMỗi thương hiệu đều có một hành trình ra đời riêng — hãy kể nó bằng sự chân thành và ngôn ngữ giản dị.'
+                ]
+              }
+            ]
+          },
+          {
+            id: 6,
+            title: 'Quản Trị Thời Gian Hiệu Quả',
+            author: 'Nguyễn An',
+            categoryId: 'cat-kn',
+            views: 1640,
+            isNew: false,
+            isRecommended: false,
+            cover: makeCover('Quản Trị Thời Gian', 'Nguyễn An', '#12372a', '#111315', 'KỸ NĂNG'),
+            banner: makeBannerSvg('THỜI GIAN', 'Nguyễn An', '#12372a', '#111315', '#17b890'),
+            description: 'Hệ thống sắp xếp ưu tiên theo năng lượng, loại bỏ xao nhãng số và duy trì nhịp độ làm việc bền bỉ.',
+            chapters: [
+              {
+                id: 'c1',
+                title: 'Chương 1: Quy tắc 3 việc quan trọng nhất',
+                pages: [
+                  'Mỗi buổi sáng, hãy chọn đúng 3 việc tạo ra tác động lớn nhất trong ngày và hoàn thành chúng trước khi mở mạng xã hội.\n\nSự nhất quán nhỏ mỗi ngày luôn thắng thế trước những đợt tăng tốc ngắn hạn.'
+                ]
+              }
+            ]
+          },
+          {
+            id: 7,
+            title: 'Tài Chính Cá Nhân Căn Bản',
+            author: 'Phạm Quân',
+            categoryId: 'cat-kd',
+            views: 845,
+            isNew: true,
+            isRecommended: false,
+            cover: makeCover('Tài Chính Cá Nhân', 'Phạm Quân', '#1b263b', '#0d1b2a', 'KINH DOANH'),
+            banner: makeBannerSvg('TÀI CHÍNH', 'Phạm Quân', '#1b263b', '#111315', '#f5b942'),
+            description: 'Xây dựng quỹ dự phòng, kiểm soát chi tiêu thông minh và bắt đầu tư duy tích lũy tài sản dài hạn.',
+            chapters: [
+              {
+                id: 'c1',
+                title: 'Chương 1: Trả cho mình trước',
+                pages: [
+                  'Ngay khi nhận thu nhập, hãy trích một phần cố định vào tài khoản tiết kiệm và đầu tư trước khi bắt đầu chi tiêu.\n\nThói quen kỷ luật quan trọng hơn mức thu nhập khởi điểm.'
+                ]
+              }
+            ]
+          },
+          {
+            id: 8,
+            title: 'Tâm Lý Học Hành Vi',
+            author: 'Hoàng Nam',
+            categoryId: 'cat-pt',
+            views: 1330,
+            isNew: false,
+            isRecommended: false,
+            cover: makeCover('Tâm Lý Học Hành Vi', 'Hoàng Nam', '#26233a', '#111315', 'PHÁT TRIỂN'),
+            banner: makeBannerSvg('TÂM LÝ HỌC', 'Hoàng Nam', '#26233a', '#111315', '#17b890'),
+            description: 'Hiểu rõ cơ chế hình thành thói quen, thiên kiến nhận thức và cách đưa ra quyết định sáng suốt hơn.',
+            chapters: [
+              {
+                id: 'c1',
+                title: 'Chương 1: Vòng lặp thói quen',
+                pages: [
+                  'Mọi thói quen đều vận hành qua ba bước: Tín hiệu, Hành động và Phần thưởng. Muốn thay đổi một thói quen cũ, hãy thay đổi môi trường kích hoạt nó.\n\nĐặt một cuốn sách ngay cạnh gối ngủ sẽ làm tăng khả năng bạn đọc sách mỗi tối.'
+                ]
+              }
+            ]
+          }
+        ],
+        reviews: [
+          { id: 1, bookId: 1, userName: 'Minh Anh', rating: 5, text: 'Sách dễ hiểu, áp dụng ngay được vào dự án nhỏ của mình!', createdAt: '29/12/2026' },
+          { id: 2, bookId: 2, userName: 'Quốc Bảo', rating: 5, text: 'Rất đáng đọc cho người trẻ đang cảm thấy áp lực trước số đông.', createdAt: '28/12/2026' }
+        ],
+        qas: [
+          { id: 1, bookId: 1, userName: 'Thu Hà', question: 'Sách này có bản cập nhật chương mới không ạ?', answer: 'Chào bạn, đội ngũ biên tập Bến Nghé Books sẽ bổ sung thêm chương mới vào cuối tuần này nhé!', createdAt: '29/12/2026' },
+          { id: 2, bookId: 2, userName: 'Hoài Nam', question: 'Mình có thể lưu lại các đoạn trích dẫn hay không?', answer: 'Có! Bạn chỉ cần đăng nhập, vào trang đọc sách rồi bôi đen đoạn văn để tô màu và ghi chú nhé.', createdAt: '27/12/2026' }
+        ],
+        users: [
+          {
+            id: 'u-super',
+            name: 'Super Admin',
+            contact: 'admin@bennghebooks.vn',
+            password: 'admin123',
+            role: 'super_admin',
+            likes: [1, 2],
+            progress: {},
+            bookmarks: {},
+            notes: []
+          },
+          {
+            id: 'u-editor',
+            name: 'Biên tập viên',
+            contact: 'editor@bennghebooks.vn',
+            password: 'editor123',
+            role: 'editor',
+            likes: [3],
+            progress: {},
+            bookmarks: {},
+            notes: []
+          }
+        ],
+        resetRequests: []
+      };
+    }
+
+    function loadDB() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch (_) {}
+      const fresh = getDefaultDB();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+      return fresh;
+    }
+
+    function saveDB() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (_) {}
+    }
+
+    let db = loadDB();
+    let currentUserId = localStorage.getItem(SESSION_KEY) || null;
+    function getCurrentUser() {
+      return db.users.find(u => u.id === currentUserId) || null;
+    }
+
+    // App UI State
+    let ui = {
+      view: 'home', // home | ebooks | profile | admin
+      search: '',
+      selectedCategory: 'all',
+      carouselIdx: 0,
+      carouselPaused: false,
+      detailBookId: null,
+      authModal: null, // null | 'login' | 'register' | 'forgot'
+      reader: null, // { bookId, chapterIdx, pageIdx, mode:'flip'|'scroll', theme:'dark'|'light', fontSize:18, tocOpen:false, settingsOpen:false, notesOpen:false }
+      selectionPopup: null, // { text, x, y }
+      adminTab: 'overview',
+      editingBookId: null,
+      editingSlideId: null,
+      editingMenuId: null,
+      editingCatId: null
+    };
+
+    // Toast notification
+    function toast(msg, type = 'success') {
+      const root = document.getElementById('toast-root');
+      if (!root) return;
+      const el = document.createElement('div');
+      const color = type === 'error' ? 'bg-red-600/95 border-red-400/50' : type === 'warn' ? 'bg-amber-600/95 border-amber-300/50' : 'bg-[#17b890] border-emerald-200/40';
+      el.className = `toast-anim pointer-events-auto text-white text-sm font-semibold px-4 py-2.5 rounded-xl shadow-2xl border ${color} max-w-xs`;
+      el.textContent = msg;
+      root.appendChild(el);
+      setTimeout(() => { el.remove(); }, 3200);
+    }
+
+    // Autoplay Carousel Timer
+    setInterval(() => {
+      if (ui.view !== 'home' || ui.detailBookId || ui.reader || ui.carouselPaused) return;
+      if (!db.heroConfig.autoPlay || !db.heroSlides.length) return;
+      ui.carouselIdx = (ui.carouselIdx + 1) % db.heroSlides.length;
+      updateCarouselDOM();
+    }, 5000);
+
+    function updateCarouselDOM() {
+      const slides = document.querySelectorAll('.carousel-slide');
+      const dots = document.querySelectorAll('.carousel-dot');
+      slides.forEach((s, i) => s.classList.toggle('active', i === ui.carouselIdx));
+      dots.forEach((d, i) => {
+        d.className = `carousel-dot h-2 rounded-full transition-all ${i === ui.carouselIdx ? 'w-7 bg-[#17b890]' : 'w-2 bg-white/40 hover:bg-white/70'}`;
+      });
+    }
+
+    function requireLogin(actionLabel) {
+      if (getCurrentUser()) return true;
+      toast(`Vui lòng đăng nhập để ${actionLabel}!`, 'warn');
+      ui.authModal = 'login';
+      render();
+      return false;
+    }
+
+    function openBookDetail(bookId) {
+      ui.detailBookId = bookId;
+      render();
+    }
+
+    function startReading(bookId, chIdx = null, pgIdx = null) {
+      const book = db.books.find(b => b.id === bookId);
+      if (!book) return;
+      book.views = (book.views || 0) + 1;
+      saveDB();
+
+      const u = getCurrentUser();
+      let startCh = chIdx ?? 0;
+      let startPg = pgIdx ?? 0;
+      if (chIdx === null && u && u.progress && u.progress[bookId]) {
+        startCh = u.progress[bookId].chapterIdx || 0;
+        startPg = u.progress[bookId].pageIdx || 0;
+      }
+      if (!book.chapters[startCh]) { startCh = 0; startPg = 0; }
+
+      ui.detailBookId = null;
+      ui.reader = {
+        bookId,
+        chapterIdx: startCh,
+        pageIdx: startPg,
+        mode: 'flip',
+        theme: 'dark',
+        fontSize: 18,
+        tocOpen: false,
+        settingsOpen: false,
+        notesOpen: false
+      };
+      render();
+    }
+
+    function getTotalPages(book) {
+      return book.chapters.reduce((sum, ch) => sum + (ch.pages?.length || 1), 0);
+    }
+
+    function getGlobalPageIndex(book, chIdx, pgIdx) {
+      let idx = 0;
+      for (let i = 0; i < chIdx; i++) idx += (book.chapters[i]?.pages?.length || 1);
+      return idx + pgIdx + 1;
+    }
+
+    function saveReaderProgress() {
+      const r = ui.reader;
+      if (!r) return;
+      const book = db.books.find(b => b.id === r.bookId);
+      if (!book) return;
+      const u = getCurrentUser();
+      if (!u) return;
+      const total = getTotalPages(book);
+      const cur = getGlobalPageIndex(book, r.chapterIdx, r.pageIdx);
+      const pct = Math.min(100, Math.round((cur / Math.max(1, total)) * 100));
+      u.progress = u.progress || {};
+      u.progress[book.id] = { chapterIdx: r.chapterIdx, pageIdx: r.pageIdx, percent: pct, updatedAt: new Date().toLocaleDateString('vi-VN') };
+      saveDB();
+    }
+
+    // Highlight text with user notes
+    function applyNotesToText(text, bookId, chIdx, pgIdx) {
+      let safe = escapeHtml(text).replace(/\n/g, '<br/>');
+      const u = getCurrentUser();
+      if (!u || !u.notes) return safe;
+      const relevant = u.notes.filter(n => n.bookId === bookId && n.chapterIdx === chIdx && n.pageIdx === pgIdx);
+      for (const n of relevant) {
+        const needle = escapeHtml(n.quote);
+        if (needle && safe.includes(needle)) {
+          safe = safe.replace(needle, `<mark class="note-${n.color}" title="${escapeHtml(n.comment || 'Ghi chú')}">${needle}</mark>`);
+        }
+      }
+      return safe;
+    }
+
+    // Render Book Card
+    function renderBookCard(b, showRank = null) {
+      const cat = db.categories.find(c => c.id === b.categoryId);
+      return `
+        <article class="book-card bg-[#23272f] border border-white/5 rounded-2xl overflow-hidden cursor-pointer flex flex-col" data-open-book="${b.id}">
+          <div class="relative aspect-[3/4.2] bg-[#1b1e23] overflow-hidden">
+            <img src="${b.cover}" alt="${escapeHtml(b.title)}" class="w-full h-full object-cover" loading="lazy" />
+            <span class="absolute top-2 left-2 bg-[#17b890] text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow">MIỄN PHÍ</span>
+            ${b.isNew ? `<span class="absolute top-2 right-2 bg-[#f5b942] text-[#111315] text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow">MỚI</span>` : ''}
+            ${showRank !== null ? `<span class="absolute bottom-2 left-2 bg-black/75 border border-[#f5b942]/60 text-[#f5b942] text-[11px] font-extrabold px-2 py-0.5 rounded-md">#${showRank}</span>` : ''}
+          </div>
+          <div class="p-3 flex flex-col gap-1 flex-1">
+            <h3 class="text-[13.5px] font-bold text-white leading-snug line-clamp-2">${escapeHtml(b.title)}</h3>
+            <p class="text-[11.5px] text-gray-400 truncate">${escapeHtml(b.author)}</p>
+            <div class="mt-auto pt-2 flex items-center justify-between text-[11px] text-gray-400">
+              <span class="truncate max-w-[65%] text-[#17b890] font-medium">${cat ? escapeHtml(cat.name) : 'Ebook'}</span>
+              <span class="flex items-center gap-1">👁 ${formatNumber(b.views)}</span>
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    // Main Render Function
+    function render() {
+      const app = document.getElementById('app');
+      const u = getCurrentUser();
+      const mostReadBooks = [...db.books].sort((a, b) => (b.views || 0) - (a.views || 0));
+
+      let html = '';
+
+      // 1. Top Banner (1920x80)
+      if (ui.view !== 'admin' && db.topBanner.enabled) {
+        const tb = db.topBanner;
+        html += `
+          <div class="w-full flex justify-center border-b border-white/10" style="background: linear-gradient(90deg, ${tb.bgStart}, ${tb.bgEnd});">
+            <a href="${escapeHtml(tb.link || '#')}" target="_blank" rel="noopener noreferrer"
+               class="relative w-full max-w-[1920px] h-[56px] sm:h-[72px] md:h-[80px] flex items-center justify-center overflow-hidden px-4 group">
+              ${tb.imageUrl ? `<img src="${escapeHtml(tb.imageUrl)}" alt="Banner" class="absolute inset-0 w-full h-full object-cover opacity-50 group-hover:opacity-65 transition" />` : ''}
+              <div class="relative z-10 flex items-center gap-3 text-center">
+                <span class="text-white font-extrabold text-xs sm:text-sm md:text-base tracking-wide truncate max-w-[70vw]">${escapeHtml(tb.title)}</span>
+                ${tb.badge ? `<span class="hidden sm:inline-block bg-[#f5b942] text-[#111315] text-[11px] font-extrabold px-3 py-1 rounded-full">${escapeHtml(tb.badge)}</span>` : ''}
+              </div>
+            </a>
+          </div>
+        `;
+      }
+
+      // 2. Sticky Header (for reader-facing views)
+      if (ui.view !== 'admin') {
+        html += `
+          <header class="sticky top-0 z-40 bg-[#111315]/92 backdrop-blur-md border-b border-white/10">
+            <div class="max-w-[1440px] mx-auto px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+              <div class="flex items-center gap-5">
+                <button id="btnLogoHome" class="flex items-center gap-2.5 text-left group">
+                  <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-[#17b890] to-[#0f766e] text-white font-black text-lg grid place-items-center shadow-lg border border-[#f5b942]/40">B</span>
+                  <div class="leading-tight">
+                    <div class="font-extrabold text-white text-base tracking-tight group-hover:text-[#17b890] transition">Bến Nghé</div>
+                    <div class="text-[10px] font-bold text-[#f5b942] tracking-widest uppercase">Books</div>
+                  </div>
+                </button>
+                <nav class="hidden lg:flex items-center gap-1">
+                  ${db.menus.map(m => {
+                    if (m.type === 'external') {
+                      return `<a href="${escapeHtml(m.target)}" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-lg text-sm font-medium text-gray-200 hover:text-white hover:bg-white/5 transition flex items-center gap-1">${escapeHtml(m.label)} <span class="text-[10px] text-[#f5b942]">↗</span></a>`;
+                    }
+                    const isActive = (m.target === 'ebooks' && ui.view === 'ebooks');
+                    return `<button data-menu-internal="${escapeHtml(m.target)}" class="px-3 py-2 rounded-lg text-sm font-medium transition ${isActive ? 'bg-[#17b890]/20 text-[#17b890]' : 'text-gray-200 hover:text-white hover:bg-white/5'}">${escapeHtml(m.label)}</button>`;
+                  }).join('')}
+                </nav>
+              </div>
+
+              <div class="flex items-center gap-2 flex-wrap">
+                <div class="relative">
+                  <input id="globalSearch" type="text" value="${escapeHtml(ui.search)}" placeholder="Tìm sách, tác giả..."
+                    class="w-40 sm:w-56 bg-[#1b1e23] border border-white/10 focus:border-[#17b890] text-sm text-white placeholder-gray-400 rounded-full pl-9 pr-3 py-1.5 outline-none transition" />
+                  <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs">🔍</span>
+                </div>
+                ${u ? `
+                  <button id="btnOpenProfile" class="px-3 py-1.5 rounded-full bg-[#1b1e23] hover:bg-[#23272f] border border-[#17b890]/40 text-xs sm:text-sm font-semibold text-white flex items-center gap-1.5">
+                    <span>👤</span><span class="max-w-[90px] truncate">${escapeHtml(u.name)}</span>
+                  </button>
+                  <button id="btnLogout" class="px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300">Đăng xuất</button>
+                ` : `
+                  <button id="btnOpenLogin" class="px-3.5 py-1.5 rounded-full bg-[#17b890] hover:bg-[#139d7b] text-xs sm:text-sm font-bold text-white shadow">Đăng nhập</button>
+                `}
+                <button id="btnOpenAdmin" class="px-3 py-1.5 rounded-full bg-[#f5b942]/15 hover:bg-[#f5b942]/25 border border-[#f5b942]/50 text-[#f5b942] text-xs sm:text-sm font-bold">Quản trị</button>
+              </div>
+            </div>
+            <!-- Mobile Nav Row -->
+            <div class="lg:hidden flex items-center gap-2 px-4 pb-2.5 overflow-x-auto">
+              ${db.menus.map(m => m.type === 'external'
+                ? `<a href="${escapeHtml(m.target)}" target="_blank" class="whitespace-nowrap px-3 py-1 rounded-full bg-[#1b1e23] text-xs font-medium text-gray-200">${escapeHtml(m.label)} ↗</a>`
+                : `<button data-menu-internal="${escapeHtml(m.target)}" class="whitespace-nowrap px-3 py-1 rounded-full text-xs font-medium ${ui.view==='ebooks'?'bg-[#17b890] text-white':'bg-[#1b1e23] text-gray-200'}">${escapeHtml(m.label)}</button>`
+              ).join('')}
+            </div>
+          </header>
+        `;
+      }
+
+      // 3. View Switcher
+      if (ui.view === 'home') {
+        // Hero Carousel (1920x512 aspect)
+        html += `
+          <section id="heroCarousel" class="relative w-full max-w-[1920px] mx-auto aspect-[16/7] sm:aspect-[1920/512] min-h-[260px] max-h-[512px] bg-[#1b1e23] overflow-hidden border-b border-white/10">
+            ${db.heroSlides.map((s, i) => `
+              <div class="carousel-slide absolute inset-0 ${i === ui.carouselIdx ? 'active' : ''}">
+                <img src="${escapeHtml(s.imageUrl)}" alt="${escapeHtml(s.title)}" class="w-full h-full object-cover" />
+                <div class="absolute inset-0 bg-gradient-to-r from-[#111315]/95 via-[#111315]/60 to-transparent flex items-center">
+                  <div class="max-w-[1440px] w-full mx-auto px-6 sm:px-14">
+                    <span class="inline-block mb-3 px-3 py-1 rounded-full bg-[#17b890]/20 border border-[#17b890]/50 text-[#17b890] text-[11px] font-bold uppercase tracking-wider">Đọc sách miễn phí</span>
+                    <h1 class="text-2xl sm:text-4xl lg:text-5xl font-extrabold text-white max-w-2xl leading-tight drop-shadow">${escapeHtml(s.title)}</h1>
+                    <p class="mt-2 sm:mt-3 text-gray-200 text-xs sm:text-base max-w-xl line-clamp-2 sm:line-clamp-3">${escapeHtml(s.subtitle)}</p>
+                    <div class="mt-4 sm:mt-6 flex items-center gap-3">
+                      <button data-slide-link="${escapeHtml(s.link)}" class="px-5 py-2.5 rounded-full bg-[#17b890] hover:bg-[#139d7b] text-white font-bold text-sm shadow-lg transition">${escapeHtml(s.cta || 'Đọc ngay')}</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+            <button id="heroPrev" class="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 text-white grid place-items-center text-xl border border-white/15">‹</button>
+            <button id="heroNext" class="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/45 hover:bg-black/75 text-white grid place-items-center text-xl border border-white/15">›</button>
+            <div class="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 z-10">
+              ${db.heroSlides.map((_, i) => `<button data-slide-dot="${i}" class="carousel-dot h-2 rounded-full transition-all ${i === ui.carouselIdx ? 'w-7 bg-[#17b890]' : 'w-2 bg-white/40'}"></button>`).join('')}
+            </div>
+          </section>
+        `;
+
+        // Main Home Shelves
+        const q = ui.search.trim().toLowerCase();
+        const searchMatches = q ? db.books.filter(b => b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q)) : null;
+
+        html += `<main class="max-w-[1440px] mx-auto px-4 py-8 sm:py-10 space-y-10">`;
+
+        if (searchMatches) {
+          html += `
+            <section>
+              <div class="flex items-center justify-between mb-4">
+                <h2 class="text-xl font-extrabold text-white">Kết quả tìm kiếm cho "${escapeHtml(ui.search)}" (${searchMatches.length})</h2>
+                <button id="btnClearSearch" class="text-xs text-[#17b890] font-semibold hover:underline">Xóa tìm kiếm</button>
+              </div>
+              ${searchMatches.length
+                ? `<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">${searchMatches.map(b => renderBookCard(b)).join('')}</div>`
+                : `<div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-10 text-center text-gray-400">Không tìm thấy cuốn sách phù hợp.</div>`
+              }
+            </section>
+          `;
+        } else {
+          // FIXED Shelf: Được đọc nhiều
+          html += `
+            <section>
+              <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg sm:text-xl font-extrabold text-white flex items-center gap-2">
+                  <span class="text-[#f5b942]">🔥</span> Được đọc nhiều
+                  <span class="text-[11px] font-bold bg-[#f5b942]/15 text-[#f5b942] border border-[#f5b942]/40 px-2 py-0.5 rounded-full">Tự động xếp hạng</span>
+                </h2>
+                <button data-menu-internal="ebooks" class="text-xs sm:text-sm font-semibold text-[#17b890] hover:underline">Xem tất cả ›</button>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                ${mostReadBooks.slice(0, 6).map((b, i) => renderBookCard(b, i + 1)).join('')}
+              </div>
+            </section>
+          `;
+
+          // Dynamic Category Shelves configured by Admin
+          for (const cat of db.categories.filter(c => c.showOnHome)) {
+            const catBooks = db.books.filter(b => b.categoryId === cat.id).slice(0, cat.homeLimit || 6);
+            if (!catBooks.length) continue;
+            html += `
+              <section>
+                <div class="flex items-center justify-between mb-4">
+                  <h2 class="text-lg sm:text-xl font-extrabold text-white">${escapeHtml(cat.name)}</h2>
+                  <button data-filter-cat="${cat.id}" class="text-xs sm:text-sm font-semibold text-[#17b890] hover:underline">Xem nhóm ›</button>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                  ${catBooks.map(b => renderBookCard(b)).join('')}
+                </div>
+              </section>
+            `;
+          }
+        }
+
+        html += `</main>`;
+      }
+
+      if (ui.view === 'ebooks') {
+        const list = db.books.filter(b => {
+          const matchCat = ui.selectedCategory === 'all' || b.categoryId === ui.selectedCategory;
+          const q = ui.search.trim().toLowerCase();
+          const matchQ = !q || b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q);
+          return matchCat && matchQ;
+        });
+
+        html += `
+          <main class="max-w-[1440px] mx-auto px-4 py-8 min-h-[70vh]">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+              <div>
+                <h1 class="text-2xl font-extrabold text-white">Sách điện tử miễn phí</h1>
+                <p class="text-sm text-gray-400 mt-1">Chọn nhóm sách bên dưới để khám phá toàn bộ tủ sách Bến Nghé Books.</p>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <button data-cat-chip="all" class="px-3.5 py-1.5 rounded-full text-xs font-bold transition ${ui.selectedCategory==='all'?'bg-[#17b890] text-white':'bg-[#1b1e23] text-gray-300 border border-white/10'}">Tất cả (${db.books.length})</button>
+                ${db.categories.map(c => {
+                  const cnt = db.books.filter(b => b.categoryId === c.id).length;
+                  return `<button data-cat-chip="${c.id}" class="px-3.5 py-1.5 rounded-full text-xs font-bold transition ${ui.selectedCategory===c.id?'bg-[#17b890] text-white':'bg-[#1b1e23] text-gray-300 border border-white/10'}">${escapeHtml(c.name)} (${cnt})</button>`;
+                }).join('')}
+              </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+              ${list.map(b => renderBookCard(b)).join('')}
+            </div>
+          </main>
+        `;
+      }
+
+      if (ui.view === 'profile') {
+        if (!u) {
+          html += `<main class="max-w-xl mx-auto px-4 py-20 text-center"><p class="text-gray-300 mb-4">Bạn cần đăng nhập để xem Tủ sách cá nhân.</p><button id="btnOpenLogin" class="px-5 py-2.5 rounded-full bg-[#17b890] font-bold text-white">Đăng nhập ngay</button></main>`;
+        } else {
+          const likedBooks = db.books.filter(b => (u.likes || []).includes(b.id));
+          const progressIds = Object.keys(u.progress || {}).map(Number);
+          const readingBooks = db.books.filter(b => progressIds.includes(b.id));
+          const bookmarkKeys = Object.keys(u.bookmarks || {});
+          const notes = u.notes || [];
+
+          html += `
+            <main class="max-w-[1440px] mx-auto px-4 py-8 space-y-8 min-h-[75vh]">
+              <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="flex items-center gap-4">
+                  <div class="w-14 h-14 rounded-2xl bg-[#17b890]/20 border border-[#17b890]/40 text-[#17b890] font-extrabold text-2xl grid place-items-center">${escapeHtml(u.name.charAt(0).toUpperCase())}</div>
+                  <div>
+                    <h1 class="text-xl font-extrabold text-white">${escapeHtml(u.name)}</h1>
+                    <p class="text-sm text-gray-400">${escapeHtml(u.contact)} • Vai trò: <span class="text-[#f5b942] font-semibold">${escapeHtml(u.role)}</span></p>
+                  </div>
+                </div>
+                <button id="btnBackHome" class="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-sm font-semibold text-white">← Về trang chủ</button>
+              </div>
+
+              <section>
+                <h2 class="text-lg font-extrabold text-white mb-4">❤️ Sách đã thả tim (${likedBooks.length})</h2>
+                ${likedBooks.length
+                  ? `<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">${likedBooks.map(b => renderBookCard(b)).join('')}</div>`
+                  : `<div class="bg-[#1b1e23] rounded-2xl p-6 text-gray-400 text-sm">Bạn chưa thả tim cuốn sách nào.</div>`}
+              </section>
+
+              <section>
+                <h2 class="text-lg font-extrabold text-white mb-4">📖 Sách đang đọc (${readingBooks.length})</h2>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  ${readingBooks.length ? readingBooks.map(b => {
+                    const p = u.progress[b.id];
+                    return `
+                      <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-4 flex gap-4">
+                        <img src="${b.cover}" class="w-16 h-24 rounded-lg object-cover shrink-0" />
+                        <div class="flex-1 min-w-0">
+                          <h3 class="font-bold text-white truncate">${escapeHtml(b.title)}</h3>
+                          <p class="text-xs text-gray-400 mb-2">Chương ${p.chapterIdx + 1} • ${p.percent}% hoàn thành</p>
+                          <div class="w-full h-2 bg-black/40 rounded-full overflow-hidden mb-3"><div class="h-full bg-[#17b890]" style="width:${p.percent}%"></div></div>
+                          <button data-resume-book="${b.id}" class="px-3 py-1 rounded-lg bg-[#17b890] text-white text-xs font-bold">Đọc tiếp</button>
+                        </div>
+                      </div>`;
+                  }).join('') : `<div class="bg-[#1b1e23] rounded-2xl p-6 text-gray-400 text-sm">Chưa có lịch sử đọc sách.</div>`}
+                </div>
+              </section>
+
+              <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5">
+                  <h2 class="text-lg font-extrabold text-white mb-3">🔖 Trang đã đánh dấu (${bookmarkKeys.length})</h2>
+                  ${bookmarkKeys.length ? bookmarkKeys.map(bid => {
+                    const bm = u.bookmarks[bid];
+                    const b = db.books.find(x => x.id === Number(bid));
+                    if (!b) return '';
+                    return `<div class="flex items-center justify-between py-2.5 border-b border-white/5 last:border-0">
+                      <div><div class="font-semibold text-sm text-white">${escapeHtml(b.title)}</div><div class="text-xs text-gray-400">Chương ${bm.chapterIdx + 1}, Trang ${bm.pageIdx + 1}</div></div>
+                      <button data-goto-bm="${b.id}:${bm.chapterIdx}:${bm.pageIdx}" class="px-3 py-1 rounded-lg bg-white/10 hover:bg-[#17b890] text-xs font-bold text-white">Mở trang</button>
+                    </div>`;
+                  }).join('') : `<p class="text-sm text-gray-400">Chưa có dấu trang nào.</p>`}
+                </div>
+
+                <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5">
+                  <h2 class="text-lg font-extrabold text-white mb-3">🖍 Ghi chú & Tô màu (${notes.length})</h2>
+                  ${notes.length ? notes.slice(0, 10).map(n => {
+                    const b = db.books.find(x => x.id === n.bookId);
+                    return `<div class="py-2.5 border-b border-white/5 last:border-0">
+                      <div class="text-xs text-[#17b890] font-semibold mb-1">${b ? escapeHtml(b.title) : 'Sách'} • Ch.${n.chapterIdx + 1} Tr.${n.pageIdx + 1}</div>
+                      <div class="text-sm text-white bg-white/5 p-2 rounded-lg border-l-4 ${n.color==='yellow'?'border-[#f5b942]':n.color==='pink'?'border-pink-400':'border-[#17b890]'}">"${escapeHtml(n.quote)}"</div>
+                      ${n.comment ? `<div class="text-xs text-gray-300 mt-1">Ghi chú: ${escapeHtml(n.comment)}</div>` : ''}
+                    </div>`;
+                  }).join('') : `<p class="text-sm text-gray-400">Bôi đen đoạn văn khi đọc sách để tạo note tô màu.</p>`}
+                </div>
+              </section>
+            </main>
+          `;
+        }
+      }
+
+      // 4. Footer (Reader-facing)
+      if (ui.view !== 'admin') {
+        html += `
+          <footer class="bg-[#0d0f11] border-t border-white/10 py-10 px-4 mt-12">
+            <div class="max-w-[1440px] mx-auto grid grid-cols-1 md:grid-cols-3 gap-8 text-sm text-gray-400">
+              <div>
+                <div class="flex items-center gap-2 text-white font-extrabold text-lg mb-2">
+                  <span class="w-7 h-7 rounded-lg bg-[#17b890] text-white grid place-items-center text-sm">B</span>
+                  Bến Nghé Books
+                </div>
+                <p>Tủ sách điện tử miễn phí dành cho cộng đồng yêu sách Việt Nam. Giao diện tối ưu cho đọc sách dài hạn trên mọi thiết bị.</p>
+              </div>
+              <div>
+                <h4 class="text-white font-bold mb-2">Liên kết nhanh</h4>
+                <ul class="space-y-1.5">
+                  <li><button data-menu-internal="ebooks" class="hover:text-[#17b890]">Kho sách điện tử</button></li>
+                  <li><a href="https://bennghebooks.vn/tom-tat-sach" target="_blank" class="hover:text-[#17b890]">Tóm tắt sách (Blog) ↗</a></li>
+                  <li><a href="https://bennghebooks.vn/tin-tuc" target="_blank" class="hover:text-[#17b890]">Thông tin sách ↗</a></li>
+                </ul>
+              </div>
+              <div>
+                <h4 class="text-white font-bold mb-2">Hỗ trợ độc giả</h4>
+                <p>Quên mật khẩu hoặc cần góp ý? Gửi yêu cầu trực tiếp qua cửa sổ Đăng nhập hoặc liên hệ quản trị viên Bến Nghé Books.</p>
+              </div>
+            </div>
+            <div class="max-w-[1440px] mx-auto mt-8 pt-4 border-t border-white/5 text-center text-xs text-gray-500">
+              © 2026 Bến Nghé Books — Đọc sách miễn phí mỗi ngày.
+            </div>
+          </footer>
+        `;
+      }
+
+      // 5. ADMIN DASHBOARD VIEW
+      if (ui.view === 'admin') {
+        html += renderAdminDashboard(u);
+      }
+
+      // 6. BOOK DETAIL MODAL
+      if (ui.detailBookId) {
+        html += renderBookDetailModal(ui.detailBookId, u);
+      }
+
+      // 7. AUTH MODAL
+      if (ui.authModal) {
+        html += renderAuthModal();
+      }
+
+      // 8. FULLSCREEN READER OVERLAY
+      if (ui.reader) {
+        html += renderReaderOverlay(u);
+      }
+
+      app.innerHTML = html;
+      bindEvents();
+    }
+
+    // Book Detail Modal with blurred banner background & overlapping cover
+    function renderBookDetailModal(bookId, u) {
+      const b = db.books.find(x => x.id === bookId);
+      if (!b) return '';
+      const cat = db.categories.find(c => c.id === b.categoryId);
+      const isLiked = u && (u.likes || []).includes(b.id);
+      const bookReviews = db.reviews.filter(r => r.bookId === b.id);
+      const bookQas = db.qas.filter(q => q.bookId === b.id);
+      const recommendedBooks = db.books.filter(x => x.isRecommended && x.id !== b.id).slice(0, 6);
+      const topReadBooks = [...db.books].sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 6);
+
+      return `
+        <div id="detailBackdrop" class="fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm overflow-y-auto p-3 sm:p-6">
+          <div class="max-w-5xl mx-auto bg-[#1b1e23] border border-white/10 rounded-3xl overflow-hidden shadow-2xl relative my-4">
+            <button id="btnCloseDetail" class="absolute top-4 right-4 z-20 w-9 h-9 rounded-full bg-black/60 hover:bg-black text-white grid place-items-center border border-white/20">✕</button>
+
+            <!-- Blurred Banner Header -->
+            <div class="relative h-48 sm:h-64 overflow-hidden">
+              <img src="${escapeHtml(b.banner || b.cover)}" class="w-full h-full object-cover blur-sm scale-105 opacity-75" />
+              <div class="absolute inset-0 bg-gradient-to-t from-[#1b1e23] via-[#1b1e23]/40 to-transparent"></div>
+            </div>
+
+            <!-- Book Info overlapping banner -->
+            <div class="px-5 sm:px-8 -mt-24 sm:-mt-32 relative z-10 flex flex-col sm:flex-row gap-6">
+              <img src="${b.cover}" class="w-36 sm:w-48 aspect-[3/4.2] rounded-2xl object-cover shadow-2xl border-2 border-white/15 shrink-0 mx-auto sm:mx-0" />
+              <div class="flex-1 pt-2 sm:pt-14 text-center sm:text-left">
+                <span class="inline-block px-2.5 py-0.5 rounded-full bg-[#17b890]/20 text-[#17b890] text-xs font-bold border border-[#17b890]/40 mb-2">${cat ? escapeHtml(cat.name) : 'Sách điện tử'}</span>
+                <h2 class="text-2xl sm:text-3xl font-extrabold text-white">${escapeHtml(b.title)}</h2>
+                <p class="text-sm text-gray-300 mt-1">Tác giả: <span class="text-white font-semibold">${escapeHtml(b.author)}</span> • 👁 ${formatNumber(b.views)} lượt đọc • ${b.chapters.length} chương</p>
+                <div class="mt-4 flex items-center justify-center sm:justify-start gap-3 flex-wrap">
+                  <button data-start-read="${b.id}" class="px-6 py-2.5 rounded-full bg-[#17b890] hover:bg-[#139d7b] text-white font-bold text-sm shadow-lg flex items-center gap-2">📖 Đọc sách</button>
+                  <button data-toggle-like="${b.id}" class="px-4 py-2.5 rounded-full border text-sm font-bold flex items-center gap-1.5 transition ${isLiked ? 'bg-rose-500/20 border-rose-400 text-rose-300' : 'bg-white/5 border-white/15 text-gray-200 hover:bg-white/10'}">
+                    ${isLiked ? '❤️ Đã thích' : '🤍 Thả tim'}
+                  </button>
+                </div>
+                <p class="mt-5 text-sm text-gray-300 leading-relaxed">${escapeHtml(b.description)}</p>
+              </div>
+            </div>
+
+            <!-- Reviews & Q&A -->
+            <div class="px-5 sm:px-8 py-8 grid grid-cols-1 lg:grid-cols-2 gap-6 border-t border-white/10 mt-8">
+              <div class="bg-[#111315]/60 rounded-2xl p-5 border border-white/5">
+                <h3 class="font-extrabold text-white mb-3">⭐ Đánh giá của độc giả (${bookReviews.length})</h3>
+                <div class="space-y-3 max-h-56 overflow-y-auto pr-1 mb-4">
+                  ${bookReviews.length ? bookReviews.map(r => `
+                    <div class="bg-[#23272f] p-3 rounded-xl text-sm">
+                      <div class="flex justify-between text-xs text-gray-400 mb-1"><span class="font-bold text-white">${escapeHtml(r.userName)}</span><span class="text-[#f5b942]">${'★'.repeat(r.rating)}${'☆'.repeat(5 - r.rating)}</span></div>
+                      <p class="text-gray-200">${escapeHtml(r.text)}</p>
+                    </div>
+                  `).join('') : `<p class="text-xs text-gray-400">Chưa có đánh giá nào. Hãy là người đầu tiên!</p>`}
+                </div>
+                <div class="flex gap-2 mb-2">
+                  <select id="revRating" class="bg-[#23272f] text-[#f5b942] text-sm rounded-lg px-2 py-1.5 border border-white/10 outline-none">
+                    <option value="5">5 ★</option><option value="4">4 ★</option><option value="3">3 ★</option><option value="2">2 ★</option><option value="1">1 ★</option>
+                  </select>
+                  <input id="revText" type="text" placeholder="Chia sẻ cảm nhận về sách..." class="flex-1 bg-[#23272f] text-sm text-white rounded-lg px-3 py-1.5 border border-white/10 outline-none" />
+                </div>
+                <button data-submit-review="${b.id}" class="w-full py-2 rounded-lg bg-[#17b890] hover:bg-[#139d7b] text-white text-xs font-bold">Gửi đánh giá</button>
+              </div>
+
+              <div class="bg-[#111315]/60 rounded-2xl p-5 border border-white/5">
+                <h3 class="font-extrabold text-white mb-3">💬 Q&amp;A của cuốn sách (${bookQas.length})</h3>
+                <div class="space-y-3 max-h-56 overflow-y-auto pr-1 mb-4">
+                  ${bookQas.length ? bookQas.map(q => `
+                    <div class="bg-[#23272f] p-3 rounded-xl text-sm space-y-1.5">
+                      <div class="text-xs text-gray-400"><span class="font-bold text-white">${escapeHtml(q.userName)}</span> hỏi:</div>
+                      <p class="text-gray-200">${escapeHtml(q.question)}</p>
+                      ${q.answer ? `<div class="pl-3 border-l-2 border-[#17b890] text-xs text-emerald-200"><strong>Admin:</strong> ${escapeHtml(q.answer)}</div>` : `<div class="text-[11px] text-[#f5b942]">Đang chờ Admin trả lời...</div>`}
+                    </div>
+                  `).join('') : `<p class="text-xs text-gray-400">Chưa có câu hỏi nào.</p>`}
+                </div>
+                <div class="flex gap-2">
+                  <input id="qaText" type="text" placeholder="Đặt câu hỏi cho Admin..." class="flex-1 bg-[#23272f] text-sm text-white rounded-lg px-3 py-1.5 border border-white/10 outline-none" />
+                  <button data-submit-qa="${b.id}" class="px-4 py-1.5 rounded-lg bg-[#f5b942] text-[#111315] text-xs font-extrabold">Gửi</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Two Shelves below: Đề xuất sách & Được đọc nhiều -->
+            <div class="px-5 sm:px-8 pb-8 space-y-8">
+              <div>
+                <h3 class="text-base font-extrabold text-white mb-3">✨ Đề xuất sách</h3>
+                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">${recommendedBooks.map(x => renderBookCard(x)).join('')}</div>
+              </div>
+              <div>
+                <h3 class="text-base font-extrabold text-white mb-3">🔥 Được đọc nhiều</h3>
+                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">${topReadBooks.map((x, i) => renderBookCard(x, i + 1)).join('')}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // Auth Modal (Login / Register / Forgot Password)
+    function renderAuthModal() {
+      const m = ui.authModal;
+      return `
+        <div id="authBackdrop" class="fixed inset-0 z-[110] bg-black/80 backdrop-blur-sm grid place-items-center p-4">
+          <div class="w-full max-w-md bg-[#1b1e23] border border-white/10 rounded-3xl p-6 shadow-2xl relative">
+            <button id="btnCloseAuth" class="absolute top-4 right-4 text-gray-400 hover:text-white text-lg">✕</button>
+            <h2 class="text-xl font-extrabold text-white mb-1">${m==='login'?'Đăng nhập':m==='register'?'Đăng ký tài khoản':'Quên mật khẩu'}</h2>
+            <p class="text-xs text-gray-400 mb-5">${m==='forgot'?'Nhắn tin cho Admin hoặc gửi yêu cầu bên dưới để được cấp lại mật khẩu.':'Sử dụng Số điện thoại hoặc Gmail để lưu tủ sách, đánh dấu và ghi chú.'}</p>
+
+            ${m === 'login' ? `
+              <div class="space-y-3">
+                <input id="loginContact" type="text" placeholder="Số điện thoại hoặc Gmail" class="w-full bg-[#111315] border border-white/10 focus:border-[#17b890] rounded-xl px-4 py-2.5 text-sm text-white outline-none" />
+                <input id="loginPass" type="password" placeholder="Mật khẩu" class="w-full bg-[#111315] border border-white/10 focus:border-[#17b890] rounded-xl px-4 py-2.5 text-sm text-white outline-none" />
+                <button id="btnDoLogin" class="w-full py-2.5 rounded-xl bg-[#17b890] hover:bg-[#139d7b] text-white font-bold text-sm">Đăng nhập</button>
+                <div class="flex justify-between text-xs pt-2">
+                  <button data-switch-auth="forgot" class="text-[#f5b942] hover:underline">Quên mật khẩu?</button>
+                  <button data-switch-auth="register" class="text-[#17b890] hover:underline">Tạo tài khoản mới</button>
+                </div>
+                <div class="mt-3 p-3 rounded-xl bg-white/5 text-[11px] text-gray-400 leading-relaxed">
+                  <strong class="text-gray-200">Tài khoản thử nghiệm:</strong><br/>
+                  Super Admin: <code>admin@bennghebooks.vn</code> / <code>admin123</code><br/>
+                  Biên tập viên: <code>editor@bennghebooks.vn</code> / <code>editor123</code>
+                </div>
+              </div>
+            ` : m === 'register' ? `
+              <div class="space-y-3">
+                <input id="regName" type="text" placeholder="Tên hiển thị của bạn" class="w-full bg-[#111315] border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white outline-none" />
+                <input id="regContact" type="text" placeholder="Số điện thoại hoặc Gmail" class="w-full bg-[#111315] border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white outline-none" />
+                <input id="regPass" type="password" placeholder="Tự tạo mật khẩu" class="w-full bg-[#111315] border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white outline-none" />
+                <button id="btnDoRegister" class="w-full py-2.5 rounded-xl bg-[#17b890] hover:bg-[#139d7b] text-white font-bold text-sm">Đăng ký ngay</button>
+                <div class="text-center text-xs pt-2"><button data-switch-auth="login" class="text-[#17b890] hover:underline">Đã có tài khoản? Đăng nhập</button></div>
+              </div>
+            ` : `
+              <div class="space-y-3">
+                <input id="forgotContact" type="text" placeholder="Nhập SĐT hoặc Gmail đã đăng ký" class="w-full bg-[#111315] border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white outline-none" />
+                <input id="forgotNote" type="text" placeholder="Lời nhắn cho Admin (không bắt buộc)" class="w-full bg-[#111315] border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white outline-none" />
+                <button id="btnDoForgot" class="w-full py-2.5 rounded-xl bg-[#f5b942] text-[#111315] font-extrabold text-sm">Gửi yêu cầu cấp lại mật khẩu</button>
+                <div class="text-center text-xs pt-2"><button data-switch-auth="login" class="text-[#17b890] hover:underline">← Quay lại đăng nhập</button></div>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    // Fullscreen Reader Overlay
+    function renderReaderOverlay(u) {
+      const r = ui.reader;
+      const b = db.books.find(x => x.id === r.bookId);
+      if (!b) return '';
+      const ch = b.chapters[r.chapterIdx] || b.chapters[0];
+      const totalPages = getTotalPages(b);
+      const curGlobal = getGlobalPageIndex(b, r.chapterIdx, r.pageIdx);
+      const pct = Math.min(100, Math.round((curGlobal / Math.max(1, totalPages)) * 100));
+      const isLiked = u && (u.likes || []).includes(b.id);
+      const isBookmarked = u && u.bookmarks && u.bookmarks[b.id] && u.bookmarks[b.id].chapterIdx === r.chapterIdx && u.bookmarks[b.id].pageIdx === r.pageIdx;
+      const bookNotes = u ? (u.notes || []).filter(n => n.bookId === b.id) : [];
+
+      return `
+        <div id="readerOverlay" class="fixed inset-0 z-[100] flex flex-col bg-[#111315] text-gray-100 ${r.theme === 'light' ? 'reader-light' : ''}">
+          <!-- Reader Header -->
+          <div class="reader-surface h-14 px-3 sm:px-5 bg-[#1b1e23] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+            <button id="btnCloseReader" class="px-2.5 py-1.5 rounded-lg hover:bg-white/10 text-sm font-semibold flex items-center gap-1">‹ <span class="hidden sm:inline">Quay lại</span></button>
+            <div class="font-bold text-sm sm:text-base truncate max-w-[38vw] text-center">${escapeHtml(b.title)}</div>
+            <div class="flex items-center gap-1 sm:gap-1.5">
+              <button id="btnToggleToc" title="Mục lục" class="w-9 h-9 rounded-lg hover:bg-white/10 grid place-items-center text-base ${r.tocOpen?'bg-[#17b890]/25 text-[#17b890]':''}">☰</button>
+              <button id="btnToggleBookmark" title="Đánh dấu trang (Cần đăng nhập)" class="w-9 h-9 rounded-lg hover:bg-white/10 grid place-items-center text-base ${isBookmarked?'text-[#f5b942]':''}">${isBookmarked?'🔖':'📑'}</button>
+              <button id="btnToggleNotes" title="Ghi chú / Tô màu (Cần đăng nhập)" class="w-9 h-9 rounded-lg hover:bg-white/10 grid place-items-center text-base ${r.notesOpen?'bg-[#f5b942]/25 text-[#f5b942]':''}">🖍</button>
+              <button id="btnToggleSettings" title="Cài đặt đọc" class="w-9 h-9 rounded-lg hover:bg-white/10 grid place-items-center text-sm font-bold ${r.settingsOpen?'bg-[#17b890]/25 text-[#17b890]':''}">Aa</button>
+              <button data-toggle-like="${b.id}" title="Thả tim (Cần đăng nhập)" class="w-9 h-9 rounded-lg hover:bg-white/10 grid place-items-center text-base">${isLiked?'❤️':'🤍'}</button>
+              <button id="btnFullscreen" title="Phóng to / Thu nhỏ" class="w-9 h-9 rounded-lg hover:bg-white/10 grid place-items-center text-base">⛶</button>
+            </div>
+          </div>
+
+          <!-- Reader Body -->
+          <div class="flex-1 flex relative overflow-hidden">
+            <!-- Left Mini Info Sidebar (Desktop) -->
+            <aside class="reader-surface hidden xl:flex flex-col w-64 bg-[#1b1e23] border-r border-white/10 p-5 shrink-0 overflow-y-auto">
+              <img src="${b.cover}" class="w-28 aspect-[3/4.2] rounded-xl object-cover shadow-lg mx-auto mb-3" />
+              <div class="text-center font-bold text-sm">${escapeHtml(b.title)}</div>
+              <div class="reader-muted text-center text-xs text-gray-400 mb-4">${escapeHtml(b.author)}</div>
+              <div class="reader-muted text-xs text-gray-300 leading-relaxed">${escapeHtml(b.description)}</div>
+              <div class="mt-auto pt-4 text-[11px] text-[#17b890] font-semibold text-center">Mẹo: Bôi đen đoạn văn để tô màu &amp; Note!</div>
+            </aside>
+
+            <!-- Content Area -->
+            <div id="readerContentScroll" class="flex-1 overflow-y-auto px-4 sm:px-10 py-8 flex flex-col items-center">
+              ${r.mode === 'flip' ? `
+                <div class="reader-surface w-full max-w-3xl bg-[#1b1e23] border border-white/10 rounded-3xl p-6 sm:p-12 shadow-xl min-h-[60vh] flex flex-col justify-between">
+                  <div>
+                    <div class="reader-muted text-xs uppercase tracking-widest text-[#17b890] font-bold mb-2">${escapeHtml(ch.title)}</div>
+                    <div id="selectableText" class="reader-serif leading-[1.95] whitespace-pre-line" style="font-size:${r.fontSize}px">${applyNotesToText(ch.pages[r.pageIdx] || '', b.id, r.chapterIdx, r.pageIdx)}</div>
+                  </div>
+                  <div class="mt-10 pt-4 border-t border-white/10 flex items-center justify-between text-xs reader-muted text-gray-400">
+                    <span>Trang ${r.pageIdx + 1}/${ch.pages.length} (Chương ${r.chapterIdx + 1})</span>
+                    <span>Toàn sách: ${curGlobal}/${totalPages}</span>
+                  </div>
+                </div>
+                <button id="btnFlipPrev" class="fixed left-2 sm:left-6 xl:left-[17.5rem] top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/45 hover:bg-[#17b890] text-white grid place-items-center text-xl">‹</button>
+                <button id="btnFlipNext" class="fixed right-2 sm:right-6 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/45 hover:bg-[#17b890] text-white grid place-items-center text-xl">›</button>
+              ` : `
+                <div class="reader-surface w-full max-w-3xl bg-[#1b1e23] border border-white/10 rounded-3xl p-6 sm:p-12 shadow-xl space-y-10">
+                  <div class="text-center border-b border-white/10 pb-6">
+                    <h1 class="text-2xl font-extrabold">${escapeHtml(b.title)}</h1>
+                    <p class="reader-muted text-sm text-gray-400 mt-1">${escapeHtml(b.author)}</p>
+                  </div>
+                  ${b.chapters.map((c, ci) => `
+                    <div class="space-y-4">
+                      <h2 class="text-lg font-extrabold text-[#17b890]">${escapeHtml(c.title)}</h2>
+                      ${c.pages.map((pg, pi) => `<div class="reader-serif leading-[1.95]" style="font-size:${r.fontSize}px">${applyNotesToText(pg, b.id, ci, pi)}</div>`).join('')}
+                    </div>
+                  `).join('')}
+                </div>
+              `}
+            </div>
+
+            <!-- Right Drawer: TOC -->
+            ${r.tocOpen ? `
+              <div class="reader-surface w-72 bg-[#1b1e23] border-l border-white/10 p-4 overflow-y-auto shrink-0 shadow-2xl">
+                <div class="flex justify-between items-center mb-3"><h3 class="font-extrabold">Mục lục</h3><button id="btnCloseToc" class="text-sm opacity-70 hover:opacity-100">✕</button></div>
+                <div class="space-y-1">
+                  ${b.chapters.map((c, i) => `<button data-goto-ch="${i}" class="w-full text-left px-3 py-2 rounded-xl text-sm transition ${i===r.chapterIdx?'bg-[#17b890]/20 text-[#17b890] font-bold':'hover:bg-white/5'}">${escapeHtml(c.title)}</button>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <!-- Right Drawer: Settings -->
+            ${r.settingsOpen ? `
+              <div class="reader-surface w-72 bg-[#1b1e23] border-l border-white/10 p-5 overflow-y-auto shrink-0 shadow-2xl space-y-5">
+                <div class="flex justify-between items-center"><h3 class="font-extrabold">Cài đặt đọc</h3><button id="btnCloseSettings" class="text-sm opacity-70 hover:opacity-100">✕</button></div>
+                <div>
+                  <div class="text-xs font-bold mb-2 reader-muted">Màu nền sách</div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <button data-r-theme="dark" class="py-2 rounded-xl text-xs font-bold border ${r.theme==='dark'?'border-[#17b890] bg-[#111315] text-white':'border-white/15 bg-[#111315] text-gray-300'}">Nền Đen</button>
+                    <button data-r-theme="light" class="py-2 rounded-xl text-xs font-bold border ${r.theme==='light'?'border-[#17b890] bg-[#f8f5ef] text-black':'border-white/15 bg-[#f8f5ef] text-gray-700'}">Nền Trắng</button>
+                  </div>
+                </div>
+                <div>
+                  <div class="text-xs font-bold mb-2 reader-muted">Chế độ đọc</div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <button data-r-mode="flip" class="py-2 rounded-xl text-xs font-bold border ${r.mode==='flip'?'border-[#17b890] bg-[#17b890]/20 text-[#17b890]':'border-white/15'}">Lật trang</button>
+                    <button data-r-mode="scroll" class="py-2 rounded-xl text-xs font-bold border ${r.mode==='scroll'?'border-[#17b890] bg-[#17b890]/20 text-[#17b890]':'border-white/15'}">Cuộn dọc</button>
+                  </div>
+                </div>
+                <div>
+                  <div class="flex justify-between text-xs font-bold mb-2 reader-muted"><span>Cỡ chữ</span><span>${r.fontSize}px</span></div>
+                  <div class="flex items-center gap-2">
+                    <button id="btnFontMinus" class="flex-1 py-2 rounded-xl bg-white/10 font-bold text-sm">A-</button>
+                    <button id="btnFontPlus" class="flex-1 py-2 rounded-xl bg-white/10 font-bold text-sm">A+</button>
+                  </div>
+                </div>
+              </div>
+            ` : ''}
+
+            <!-- Right Drawer: Notes -->
+            ${r.notesOpen ? `
+              <div class="reader-surface w-80 bg-[#1b1e23] border-l border-white/10 p-4 overflow-y-auto shrink-0 shadow-2xl">
+                <div class="flex justify-between items-center mb-3"><h3 class="font-extrabold">🖍 Ghi chú của bạn (${bookNotes.length})</h3><button id="btnCloseNotes" class="text-sm opacity-70 hover:opacity-100">✕</button></div>
+                ${!u ? `<p class="text-xs text-[#f5b942] mb-3">Vui lòng đăng nhập để lưu và xem ghi chú tô màu.</p>` : ''}
+                <p class="text-[11px] reader-muted text-gray-400 mb-4">Bôi đen một câu/đoạn văn trong trang sách rồi chọn màu tô vàng, xanh hoặc hồng.</p>
+                <div class="space-y-3">
+                  ${bookNotes.map(n => `
+                    <div class="p-3 rounded-xl bg-white/5 border-l-4 ${n.color==='yellow'?'border-[#f5b942]':n.color==='pink'?'border-pink-400':'border-[#17b890]'} text-xs">
+                      <div class="font-semibold mb-1">"${escapeHtml(n.quote)}"</div>
+                      ${n.comment ? `<div class="reader-muted text-gray-300 mb-1">${escapeHtml(n.comment)}</div>` : ''}
+                      <div class="flex justify-between items-center text-[10px] opacity-70">
+                        <span>Ch.${n.chapterIdx+1} Tr.${n.pageIdx+1}</span>
+                        <button data-del-note="${n.id}" class="text-red-400 hover:underline">Xóa</button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- Reader Footer Progress -->
+          <div class="reader-surface h-12 px-4 sm:px-8 bg-[#1b1e23] border-t border-white/10 flex items-center gap-4 shrink-0">
+            <span class="text-xs font-bold text-[#17b890] w-12">${pct}%</span>
+            <div class="flex-1 h-2 bg-black/30 rounded-full overflow-hidden">
+              <div class="h-full bg-[#17b890] transition-all duration-300" style="width:${pct}%"></div>
+            </div>
+            <span class="reader-muted text-xs text-gray-400 hidden sm:inline">Trang ${curGlobal} / ${totalPages}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    // ADMIN DASHBOARD (Role-based: super_admin vs editor)
+    function renderAdminDashboard(u) {
+      if (!u || (u.role !== 'super_admin' && u.role !== 'editor')) {
+        return `
+          <div class="min-h-screen grid place-items-center p-4 bg-[#111315]">
+            <div class="w-full max-w-md bg-[#1b1e23] border border-white/10 rounded-3xl p-7 text-center shadow-2xl">
+              <div class="w-12 h-12 rounded-2xl bg-[#f5b942]/15 text-[#f5b942] grid place-items-center text-2xl mx-auto mb-3">🔐</div>
+              <h1 class="text-xl font-extrabold text-white mb-1">Khu vực Quản trị Admin</h1>
+              <p class="text-xs text-gray-400 mb-5">Vui lòng đăng nhập bằng tài khoản Super Admin hoặc Biên tập viên.</p>
+              <button id="btnAdminLoginPrompt" class="w-full py-2.5 rounded-xl bg-[#17b890] text-white font-bold text-sm mb-2">Đăng nhập Admin</button>
+              <button id="btnBackHome" class="w-full py-2 rounded-xl bg-white/5 text-gray-300 text-xs font-semibold">← Quay về trang đọc sách</button>
+            </div>
+          </div>
+        `;
+      }
+
+      const isSuper = u.role === 'super_admin';
+      const tabs = [
+        { id: 'overview', label: '📊 Tổng quan', superOnly: false },
+        { id: 'books', label: '📚 Sách & Chương', superOnly: false },
+        { id: 'categories', label: '🏷 Nhóm sách', superOnly: false },
+        { id: 'reviews', label: '💬 Đánh giá & Q&A', superOnly: false },
+        { id: 'topbanner', label: '🎯 Banner nhỏ (1920x80)', superOnly: true },
+        { id: 'hero', label: '🖼 Banner chính (1920x512)', superOnly: true },
+        { id: 'menus', label: '🧭 Menu điều hướng', superOnly: true },
+        { id: 'users', label: '👥 Người dùng & Phân quyền', superOnly: true }
+      ].filter(t => isSuper || !t.superOnly);
+
+      if (!tabs.some(t => t.id === ui.adminTab)) ui.adminTab = 'overview';
+
+      const totalChapters = db.books.reduce((s, b) => s + b.chapters.length, 0);
+      const totalViews = db.books.reduce((s, b) => s + (b.views || 0), 0);
+
+      let content = '';
+      if (ui.adminTab === 'overview') {
+        content = `
+          <div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-4"><div class="text-xs text-gray-400">Tổng đầu sách</div><div class="text-2xl font-extrabold text-[#17b890] mt-1">${db.books.length}</div></div>
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-4"><div class="text-xs text-gray-400">Tổng chương</div><div class="text-2xl font-extrabold text-white mt-1">${totalChapters}</div></div>
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-4"><div class="text-xs text-gray-400">Tổng lượt đọc</div><div class="text-2xl font-extrabold text-[#f5b942] mt-1">${formatNumber(totalViews)}</div></div>
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-4"><div class="text-xs text-gray-400">Người dùng</div><div class="text-2xl font-extrabold text-white mt-1">${db.users.length}</div></div>
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-4"><div class="text-xs text-gray-400">Yêu cầu mật khẩu</div><div class="text-2xl font-extrabold text-rose-400 mt-1">${db.resetRequests.length}</div></div>
+          </div>
+          <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h3 class="font-bold text-white">Sao lưu &amp; Khôi phục dữ liệu (JSON)</h3>
+              <p class="text-xs text-gray-400 mt-1">Xuất toàn bộ sách, chương, banner, menu và tài khoản ra file JSON để lưu trữ an toàn.</p>
+            </div>
+            <div class="flex gap-2">
+              <button id="btnExportJson" class="px-4 py-2 rounded-xl bg-[#17b890] text-white text-xs font-bold">⬇ Xuất JSON Backup</button>
+              <label class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold cursor-pointer">⬆ Nhập JSON<input id="inputImportJson" type="file" accept=".json" class="hidden" /></label>
+            </div>
+          </div>
+        `;
+      }
+
+      if (ui.adminTab === 'books') {
+        const eb = db.books.find(b => b.id === ui.editingBookId) || null;
+        content = `
+          <div class="grid grid-cols-1 xl:grid-cols-12 gap-6">
+            <div class="xl:col-span-5 bg-[#1b1e23] border border-white/10 rounded-2xl p-5 space-y-3">
+              <h3 class="font-extrabold text-[#f5b942]">${eb ? 'Sửa sách #' + eb.id : 'Thêm sách mới'}</h3>
+              <input id="abTitle" value="${eb ? escapeHtml(eb.title) : ''}" placeholder="Tên sách" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <div class="grid grid-cols-2 gap-2">
+                <input id="abAuthor" value="${eb ? escapeHtml(eb.author) : ''}" placeholder="Tác giả" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+                <select id="abCat" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white">
+                  ${db.categories.map(c => `<option value="${c.id}" ${eb && eb.categoryId===c.id?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}
+                </select>
+              </div>
+              <input id="abCover" value="${eb && !eb.cover.startsWith('data:') ? escapeHtml(eb.cover) : ''}" placeholder="Link ảnh bìa (để trống = tự tạo bìa đẹp)" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <textarea id="abDesc" rows="3" placeholder="Mô tả sách" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white">${eb ? escapeHtml(eb.description) : ''}</textarea>
+              <label class="flex items-center gap-2 text-xs text-gray-300"><input id="abNew" type="checkbox" ${eb?.isNew?'checked':''}/> Gắn nhãn MỚI</label>
+              <label class="flex items-center gap-2 text-xs text-gray-300"><input id="abRec" type="checkbox" ${eb?.isRecommended?'checked':''}/> Ghim vào nhóm "Đề xuất sách"</label>
+              <div>
+                <div class="text-xs text-gray-400 mb-1">Nội dung chương (mỗi chương cách nhau <code>===CHUONG===</code>, mỗi trang cách nhau <code>---TRANG---</code>)</div>
+                <textarea id="abChapters" rows="6" placeholder="Chương 1: Mở đầu\nNội dung trang 1\n---TRANG---\nNội dung trang 2" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-mono">${eb ? eb.chapters.map(c => c.title + '\n' + c.pages.join('\n---TRANG---\n')).join('\n===CHUONG===\n') : ''}</textarea>
+              </div>
+              <div class="flex gap-2">
+                <button id="btnAdminSaveBook" class="flex-1 py-2.5 rounded-xl bg-[#17b890] text-white font-bold text-sm">${eb ? 'Lưu cập nhật' : 'Đăng sách'}</button>
+                ${eb ? `<button id="btnAdminCancelBook" class="px-4 py-2 rounded-xl bg-white/10 text-sm text-white">Hủy</button>` : ''}
+              </div>
+            </div>
+            <div class="xl:col-span-7 bg-[#1b1e23] border border-white/10 rounded-2xl p-5">
+              <h3 class="font-extrabold text-white mb-4">Danh sách sách (${db.books.length})</h3>
+              <div class="space-y-2 max-h-[640px] overflow-y-auto pr-1">
+                ${db.books.map(b => `
+                  <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#23272f]">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <img src="${b.cover}" class="w-10 h-14 rounded object-cover shrink-0" />
+                      <div class="min-w-0">
+                        <div class="font-bold text-sm text-white truncate">${escapeHtml(b.title)} ${b.isRecommended?'<span class="text-[#f5b942] text-[10px]">★ Đề xuất</span>':''}</div>
+                        <div class="text-xs text-gray-400">${escapeHtml(b.author)} • ${b.chapters.length} chương • 👁 ${formatNumber(b.views)}</div>
+                      </div>
+                    </div>
+                    <div class="flex gap-1.5 shrink-0">
+                      <button data-a-edit-book="${b.id}" class="px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white">Sửa</button>
+                      <button data-a-del-book="${b.id}" class="px-3 py-1 rounded-lg bg-red-600/80 hover:bg-red-600 text-xs font-bold text-white">Xóa</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (ui.adminTab === 'categories') {
+        content = `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5 space-y-3">
+              <h3 class="font-extrabold text-[#f5b942]">Thêm nhóm sách mới</h3>
+              <input id="acName" placeholder="Tên nhóm sách (vd: Sách Tâm Lý)" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <input id="acLimit" type="number" value="6" min="1" max="24" placeholder="Số sách hiển thị trên trang chủ" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <label class="flex items-center gap-2 text-xs text-gray-300"><input id="acShow" type="checkbox" checked/> Hiển thị nhóm này lên trang chủ</label>
+              <button id="btnAdminAddCat" class="w-full py-2.5 rounded-xl bg-[#17b890] text-white font-bold text-sm">Thêm nhóm sách</button>
+            </div>
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5 space-y-2">
+              <h3 class="font-extrabold text-white mb-3">Danh sách nhóm sách</h3>
+              ${db.categories.map(c => `
+                <div class="flex items-center justify-between p-3 rounded-xl bg-[#23272f]">
+                  <div><div class="font-bold text-sm text-white">${escapeHtml(c.name)}</div><div class="text-xs text-gray-400">${c.showOnHome?'Hiện trang chủ':'Ẩn'} • Tối đa ${c.homeLimit} cuốn</div></div>
+                  <div class="flex gap-2">
+                    <button data-a-toggle-cat="${c.id}" class="px-2.5 py-1 rounded-lg bg-white/10 text-xs text-white">${c.showOnHome?'Ẩn':'Hiện'}</button>
+                    <button data-a-del-cat="${c.id}" class="px-2.5 py-1 rounded-lg bg-red-600/80 text-xs text-white">Xóa</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      if (ui.adminTab === 'reviews') {
+        content = `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5">
+              <h3 class="font-extrabold text-white mb-3">Q&amp;A Độc giả (${db.qas.length})</h3>
+              <div class="space-y-3">
+                ${db.qas.map(q => `
+                  <div class="p-3 rounded-xl bg-[#23272f] space-y-2 text-sm">
+                    <div class="flex justify-between text-xs text-gray-400"><span class="text-white font-bold">${escapeHtml(q.userName)}</span><button data-a-del-qa="${q.id}" class="text-red-400">Xóa</button></div>
+                    <p class="text-gray-200">${escapeHtml(q.question)}</p>
+                    <div class="flex gap-2">
+                      <input data-qa-ans-input="${q.id}" value="${escapeHtml(q.answer || '')}" placeholder="Nhập câu trả lời..." class="flex-1 bg-[#111315] rounded-lg px-2.5 py-1.5 text-xs text-white border border-white/10" />
+                      <button data-a-save-qa="${q.id}" class="px-3 py-1 rounded-lg bg-[#17b890] text-xs font-bold text-white">Lưu</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5">
+              <h3 class="font-extrabold text-white mb-3">Đánh giá độc giả (${db.reviews.length})</h3>
+              <div class="space-y-2">
+                ${db.reviews.map(r => `
+                  <div class="p-3 rounded-xl bg-[#23272f] flex justify-between gap-3 text-sm">
+                    <div><div class="text-xs text-[#f5b942]">${'★'.repeat(r.rating)} <span class="text-gray-400">• ${escapeHtml(r.userName)}</span></div><p class="text-gray-200 mt-1">${escapeHtml(r.text)}</p></div>
+                    <button data-a-del-rev="${r.id}" class="text-xs text-red-400 self-start">Xóa</button>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (ui.adminTab === 'topbanner' && isSuper) {
+        const tb = db.topBanner;
+        content = `
+          <div class="max-w-2xl bg-[#1b1e23] border border-white/10 rounded-2xl p-6 space-y-4">
+            <h3 class="font-extrabold text-[#f5b942]">Cấu hình Banner nhỏ trên cùng (1920x80px)</h3>
+            <label class="flex items-center gap-2 text-sm text-white"><input id="tbEnabled" type="checkbox" ${tb.enabled?'checked':''}/> Bật hiển thị banner nhỏ</label>
+            <input id="tbTitle" value="${escapeHtml(tb.title)}" placeholder="Tiêu đề banner" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+            <input id="tbBadge" value="${escapeHtml(tb.badge)}" placeholder="Chữ trên nút vàng" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+            <input id="tbLink" value="${escapeHtml(tb.link)}" placeholder="Link đích khi bấm vào (vd: https://bennghebooks.vn)" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+            <input id="tbImg" value="${escapeHtml(tb.imageUrl)}" placeholder="Link ảnh nền 1920x80 (để trống = dùng gradient)" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+            <button id="btnAdminSaveTopBanner" class="px-5 py-2.5 rounded-xl bg-[#17b890] text-white font-bold text-sm">Lưu Banner nhỏ</button>
+          </div>
+        `;
+      }
+
+      if (ui.adminTab === 'hero' && isSuper) {
+        content = `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5 space-y-3">
+              <h3 class="font-extrabold text-[#f5b942]">Thêm Slide Banner chính (1920x512)</h3>
+              <label class="flex items-center gap-2 text-xs text-gray-300"><input id="heroAutoPlay" type="checkbox" ${db.heroConfig.autoPlay?'checked':''}/> Tự động chuyển slide mỗi 5 giây</label>
+              <input id="hsTitle" placeholder="Tiêu đề slide" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <input id="hsSub" placeholder="Mô tả ngắn" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <input id="hsCta" value="Đọc ngay" placeholder="Tên nút CTA" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <input id="hsLink" placeholder="Link đích (https://... hoặc #book-1)" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <input id="hsImg" placeholder="Link ảnh tĩnh hoặc GIF động (để trống = tự tạo)" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <button id="btnAdminAddSlide" class="w-full py-2.5 rounded-xl bg-[#17b890] text-white font-bold text-sm">Thêm Slide</button>
+            </div>
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5 space-y-3">
+              <h3 class="font-extrabold text-white">Các Slide hiện có (${db.heroSlides.length})</h3>
+              ${db.heroSlides.map(s => `
+                <div class="p-3 rounded-xl bg-[#23272f] flex items-center justify-between gap-3">
+                  <div class="min-w-0"><div class="font-bold text-sm text-white truncate">${escapeHtml(s.title)}</div><div class="text-xs text-gray-400 truncate">${escapeHtml(s.link)}</div></div>
+                  <button data-a-del-slide="${s.id}" class="px-2.5 py-1 rounded-lg bg-red-600/80 text-xs font-bold text-white shrink-0">Xóa</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      if (ui.adminTab === 'menus' && isSuper) {
+        content = `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5 space-y-3">
+              <h3 class="font-extrabold text-[#f5b942]">Thêm tag Menu điều hướng</h3>
+              <input id="mnLabel" placeholder="Tên menu (vd: Khóa học, Blog...)" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <select id="mnType" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white">
+                <option value="external">Link ngoài (mở tab mới - Bến Nghé Books)</option>
+                <option value="internal">Trang nội bộ (Sách điện tử)</option>
+              </select>
+              <input id="mnTarget" placeholder="https://bennghebooks.vn/... hoặc ebooks" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <button id="btnAdminAddMenu" class="w-full py-2.5 rounded-xl bg-[#17b890] text-white font-bold text-sm">Thêm Menu</button>
+            </div>
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5 space-y-2">
+              <h3 class="font-extrabold text-white mb-3">Menu hiện tại</h3>
+              ${db.menus.map(m => `
+                <div class="flex items-center justify-between p-3 rounded-xl bg-[#23272f]">
+                  <div><div class="font-bold text-sm text-white">${escapeHtml(m.label)}</div><div class="text-xs text-gray-400">${m.type==='external'?'Link ngoài':'Nội bộ'}: ${escapeHtml(m.target)}</div></div>
+                  <button data-a-del-menu="${m.id}" class="px-2.5 py-1 rounded-lg bg-red-600/80 text-xs text-white">Xóa</button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      if (ui.adminTab === 'users' && isSuper) {
+        content = `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5 space-y-3">
+              <h3 class="font-extrabold text-[#f5b942]">Tạo tài khoản Phân quyền mới</h3>
+              <input id="nuName" placeholder="Họ tên" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <input id="nuContact" placeholder="Email hoặc SĐT" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <input id="nuPass" placeholder="Mật khẩu" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white" />
+              <select id="nuRole" class="w-full bg-[#111315] border border-white/10 rounded-xl px-3 py-2 text-sm text-white">
+                <option value="editor">Biên tập viên (editor)</option>
+                <option value="super_admin">Super Admin (super_admin)</option>
+                <option value="reader">Độc giả (reader)</option>
+              </select>
+              <button id="btnAdminAddUser" class="w-full py-2.5 rounded-xl bg-[#17b890] text-white font-bold text-sm">Tạo tài khoản</button>
+            </div>
+            <div class="bg-[#1b1e23] border border-white/10 rounded-2xl p-5 space-y-4">
+              <div>
+                <h3 class="font-extrabold text-white mb-2">Danh sách người dùng (${db.users.length})</h3>
+                <div class="space-y-2 max-h-60 overflow-y-auto">
+                  ${db.users.map(usr => `
+                    <div class="p-3 rounded-xl bg-[#23272f] flex items-center justify-between text-xs">
+                      <div><strong class="text-white">${escapeHtml(usr.name)}</strong><div class="text-gray-400">${escapeHtml(usr.contact)}</div></div>
+                      <span class="px-2 py-0.5 rounded-full bg-[#f5b942]/15 text-[#f5b942] font-bold">${escapeHtml(usr.role)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="border-t border-white/10 pt-4">
+                <h3 class="font-extrabold text-rose-400 mb-2">Yêu cầu quên mật khẩu (${db.resetRequests.length})</h3>
+                ${db.resetRequests.length ? db.resetRequests.map(rq => `
+                  <div class="p-3 rounded-xl bg-[#23272f] mb-2 text-xs space-y-2">
+                    <div><strong class="text-white">${escapeHtml(rq.contact)}</strong> — ${escapeHtml(rq.note || 'Cần cấp lại mật khẩu')}</div>
+                    <div class="flex gap-2">
+                      <input data-reset-pass-val="${rq.id}" placeholder="Mật khẩu mới (vd: 123456)" class="flex-1 bg-[#111315] rounded px-2 py-1 text-white border border-white/10" />
+                      <button data-a-do-reset="${rq.id}" class="px-3 py-1 rounded bg-[#17b890] text-white font-bold">Đặt lại</button>
+                    </div>
+                  </div>
+                `).join('') : `<p class="text-xs text-gray-400">Không có yêu cầu nào.</p>`}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="min-h-screen flex flex-col lg:flex-row bg-[#111315]">
+          <aside class="w-full lg:w-64 bg-[#1b1e23] border-b lg:border-b-0 lg:border-r border-white/10 p-4 flex flex-col shrink-0">
+            <div class="flex items-center justify-between mb-6">
+              <div class="flex items-center gap-2">
+                <span class="w-8 h-8 rounded-lg bg-[#17b890] text-white font-black grid place-items-center">B</span>
+                <div class="leading-tight"><div class="font-extrabold text-white text-sm">Bến Nghé CMS</div><div class="text-[10px] text-[#f5b942] font-bold uppercase">${escapeHtml(u.role)}</div></div>
+              </div>
+            </div>
+            <nav class="flex lg:flex-col gap-1 overflow-x-auto pb-2 lg:pb-0">
+              ${tabs.map(t => `<button data-admin-tab="${t.id}" class="whitespace-nowrap text-left px-3 py-2.5 rounded-xl text-xs font-bold transition ${ui.adminTab===t.id?'bg-[#17b890] text-white':'text-gray-300 hover:bg-white/5'}">${t.label}</button>`).join('')}
+            </nav>
+            <div class="mt-4 lg:mt-auto pt-4 border-t border-white/10 flex gap-2 lg:flex-col">
+              <button id="btnBackHome" class="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold">← Về trang độc giả</button>
+              <button id="btnLogout" class="flex-1 py-2 rounded-xl bg-red-600/20 hover:bg-red-600/30 text-red-300 text-xs font-bold">Đăng xuất</button>
+            </div>
+          </aside>
+          <main class="flex-1 p-5 sm:p-8 overflow-y-auto">${content}</main>
+        </div>
+      `;
+    }
+
+    // Bind All DOM Events
+    function bindEvents() {
+      const bind = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
+
+      bind('btnLogoHome', () => { ui.view = 'home'; ui.search = ''; ui.selectedCategory = 'all'; window.scrollTo(0, 0); render(); });
+      bind('btnBackHome', () => { ui.view = 'home'; render(); });
+      bind('btnOpenAdmin', () => { ui.view = 'admin'; render(); });
+      bind('btnOpenProfile', () => { ui.view = 'profile'; render(); });
+      bind('btnOpenLogin', () => { ui.authModal = 'login'; render(); });
+      bind('btnAdminLoginPrompt', () => { ui.authModal = 'login'; render(); });
+      bind('btnLogout', () => { currentUserId = null; localStorage.removeItem(SESSION_KEY); ui.view = 'home'; toast('Đã đăng xuất'); render(); });
+      bind('btnClearSearch', () => { ui.search = ''; render(); });
+
+      const searchEl = document.getElementById('globalSearch');
+      if (searchEl) {
+        searchEl.addEventListener('input', e => {
+          ui.search = e.target.value;
+          if (ui.view !== 'home' && ui.view !== 'ebooks') ui.view = 'home';
+          render();
+          const f = document.getElementById('globalSearch');
+          if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+        });
+      }
+
+      document.querySelectorAll('[data-menu-internal]').forEach(el => el.addEventListener('click', () => { ui.view = el.dataset.menuInternal; ui.selectedCategory = 'all'; window.scrollTo(0, 0); render(); }));
+      document.querySelectorAll('[data-filter-cat]').forEach(el => el.addEventListener('click', () => { ui.view = 'ebooks'; ui.selectedCategory = el.dataset.filterCat; window.scrollTo(0, 0); render(); }));
+      document.querySelectorAll('[data-cat-chip]').forEach(el => el.addEventListener('click', () => { ui.selectedCategory = el.dataset.catChip; render(); }));
+      document.querySelectorAll('[data-open-book]').forEach(el => el.addEventListener('click', () => openBookDetail(Number(el.dataset.openBook))));
+      document.querySelectorAll('[data-start-read]').forEach(el => el.addEventListener('click', () => startReading(Number(el.dataset.startRead))));
+      document.querySelectorAll('[data-resume-book]').forEach(el => el.addEventListener('click', () => startReading(Number(el.dataset.resumeBook))));
+      document.querySelectorAll('[data-goto-bm]').forEach(el => el.addEventListener('click', () => {
+        const [bid, ci, pi] = el.dataset.gotoBm.split(':').map(Number);
+        startReading(bid, ci, pi);
+      }));
+
+      // Carousel Controls
+      const hero = document.getElementById('heroCarousel');
+      if (hero) {
+        hero.addEventListener('mouseenter', () => { ui.carouselPaused = true; });
+        hero.addEventListener('mouseleave', () => { ui.carouselPaused = false; });
+      }
+      bind('heroPrev', () => { ui.carouselIdx = (ui.carouselIdx - 1 + db.heroSlides.length) % db.heroSlides.length; updateCarouselDOM(); });
+      bind('heroNext', () => { ui.carouselIdx = (ui.carouselIdx + 1) % db.heroSlides.length; updateCarouselDOM(); });
+      document.querySelectorAll('[data-slide-dot]').forEach(d => d.addEventListener('click', () => { ui.carouselIdx = Number(d.dataset.slideDot); updateCarouselDOM(); }));
+      document.querySelectorAll('[data-slide-link]').forEach(btn => btn.addEventListener('click', () => {
+        const lk = btn.dataset.slideLink || '';
+        if (lk.startsWith('#book-')) openBookDetail(Number(lk.replace('#book-', '')));
+        else if (lk.startsWith('http')) window.open(lk, '_blank', 'noopener,noreferrer');
+      }));
+
+      // Detail Modal Close & Actions
+      bind('btnCloseDetail', () => { ui.detailBookId = null; render(); });
+      const dBg = document.getElementById('detailBackdrop');
+      if (dBg) dBg.addEventListener('click', e => { if (e.target.id === 'detailBackdrop') { ui.detailBookId = null; render(); } });
+
+      document.querySelectorAll('[data-toggle-like]').forEach(btn => btn.addEventListener('click', () => {
+        if (!requireLogin('thả tim cuốn sách')) return;
+        const bid = Number(btn.dataset.toggleLike);
+        const u = getCurrentUser();
+        u.likes = u.likes || [];
+        if (u.likes.includes(bid)) { u.likes = u.likes.filter(x => x !== bid); toast('Đã bỏ thích sách'); }
+        else { u.likes.push(bid); toast('Đã thêm vào Tủ sách yêu thích!'); }
+        saveDB(); render();
+      }));
+
+      document.querySelectorAll('[data-submit-review]').forEach(btn => btn.addEventListener('click', () => {
+        if (!requireLogin('gửi đánh giá sách')) return;
+        const text = document.getElementById('revText')?.value.trim();
+        const rating = Number(document.getElementById('revRating')?.value || 5);
+        if (!text) return toast('Nhập nội dung đánh giá trước!', 'warn');
+        db.reviews.unshift({ id: Date.now(), bookId: Number(btn.dataset.submitReview), userName: getCurrentUser().name, rating, text, createdAt: new Date().toLocaleDateString('vi-VN') });
+        saveDB(); toast('Đã gửi đánh giá!'); render();
+      }));
+
+      document.querySelectorAll('[data-submit-qa]').forEach(btn => btn.addEventListener('click', () => {
+        if (!requireLogin('đặt câu hỏi')) return;
+        const question = document.getElementById('qaText')?.value.trim();
+        if (!question) return toast('Nhập câu hỏi trước!', 'warn');
+        db.qas.unshift({ id: Date.now(), bookId: Number(btn.dataset.submitQa), userName: getCurrentUser().name, question, answer: '', createdAt: new Date().toLocaleDateString('vi-VN') });
+        saveDB(); toast('Đã gửi câu hỏi tới Admin!'); render();
+      }));
+
+      // Auth Modal Events
+      bind('btnCloseAuth', () => { ui.authModal = null; render(); });
+      document.querySelectorAll('[data-switch-auth]').forEach(b => b.addEventListener('click', () => { ui.authModal = b.dataset.switchAuth; render(); }));
+
+      bind('btnDoLogin', () => {
+        const contact = document.getElementById('loginContact').value.trim();
+        const pass = document.getElementById('loginPass').value;
+        const found = db.users.find(x => x.contact.toLowerCase() === contact.toLowerCase() && x.password === pass);
+        if (!found) return toast('Sai tài khoản hoặc mật khẩu!', 'error');
+        currentUserId = found.id;
+        localStorage.setItem(SESSION_KEY, found.id);
+        ui.authModal = null;
+        toast(`Chào mừng ${found.name}!`);
+        render();
+      });
+
+      bind('btnDoRegister', () => {
+        const name = document.getElementById('regName').value.trim();
+        const contact = document.getElementById('regContact').value.trim();
+        const pass = document.getElementById('regPass').value;
+        if (!name || !contact || !pass) return toast('Vui lòng nhập đầy đủ thông tin!', 'warn');
+        if (db.users.some(x => x.contact.toLowerCase() === contact.toLowerCase())) return toast('SĐT/Gmail này đã tồn tại!', 'error');
+        const newU = { id: 'u-' + Date.now(), name, contact, password: pass, role: 'reader', likes: [], progress: {}, bookmarks: {}, notes: [] };
+        db.users.push(newU);
+        currentUserId = newU.id;
+        localStorage.setItem(SESSION_KEY, newU.id);
+        saveDB();
+        ui.authModal = null;
+        toast('Đăng ký thành công!');
+        render();
+      });
+
+      bind('btnDoForgot', () => {
+        const contact = document.getElementById('forgotContact').value.trim();
+        const note = document.getElementById('forgotNote').value.trim();
+        if (!contact) return toast('Nhập SĐT hoặc Gmail!', 'warn');
+        db.resetRequests.unshift({ id: Date.now(), contact, note, createdAt: new Date().toLocaleDateString('vi-VN') });
+        saveDB();
+        ui.authModal = null;
+        toast('Đã gửi yêu cầu tới Admin!');
+        render();
+      });
+
+      // Reader Events
+      bind('btnCloseReader', () => { saveReaderProgress(); ui.reader = null; render(); });
+      bind('btnToggleToc', () => { ui.reader.tocOpen = !ui.reader.tocOpen; ui.reader.settingsOpen = false; ui.reader.notesOpen = false; render(); });
+      bind('btnCloseToc', () => { ui.reader.tocOpen = false; render(); });
+      bind('btnToggleSettings', () => { ui.reader.settingsOpen = !ui.reader.settingsOpen; ui.reader.tocOpen = false; ui.reader.notesOpen = false; render(); });
+      bind('btnCloseSettings', () => { ui.reader.settingsOpen = false; render(); });
+      bind('btnToggleNotes', () => { if (!requireLogin('sử dụng ghi chú tô màu')) return; ui.reader.notesOpen = !ui.reader.notesOpen; ui.reader.tocOpen = false; ui.reader.settingsOpen = false; render(); });
+      bind('btnCloseNotes', () => { ui.reader.notesOpen = false; render(); });
+
+      bind('btnToggleBookmark', () => {
+        if (!requireLogin('đánh dấu trang đã đọc')) return;
+        const u = getCurrentUser();
+        u.bookmarks = u.bookmarks || {};
+        u.bookmarks[ui.reader.bookId] = { chapterIdx: ui.reader.chapterIdx, pageIdx: ui.reader.pageIdx };
+        saveDB();
+        toast('Đã lưu dấu trang hiện tại!');
+        render();
+      });
+
+      bind('btnFullscreen', () => {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+        else document.exitFullscreen?.().catch(() => {});
+      });
+
+      document.querySelectorAll('[data-goto-ch]').forEach(el => el.addEventListener('click', () => {
+        ui.reader.chapterIdx = Number(el.dataset.gotoCh);
+        ui.reader.pageIdx = 0;
+        ui.reader.tocOpen = false;
+        saveReaderProgress();
+        render();
+      }));
+
+      document.querySelectorAll('[data-r-theme]').forEach(el => el.addEventListener('click', () => { ui.reader.theme = el.dataset.rTheme; render(); }));
+      document.querySelectorAll('[data-r-mode]').forEach(el => el.addEventListener('click', () => { ui.reader.mode = el.dataset.rMode; render(); }));
+      bind('btnFontMinus', () => { ui.reader.fontSize = Math.max(14, ui.reader.fontSize - 2); render(); });
+      bind('btnFontPlus', () => { ui.reader.fontSize = Math.min(28, ui.reader.fontSize + 2); render(); });
+
+      const flipNext = () => {
+        const b = db.books.find(x => x.id === ui.reader.bookId);
+        const ch = b.chapters[ui.reader.chapterIdx];
+        if (ui.reader.pageIdx < ch.pages.length - 1) ui.reader.pageIdx++;
+        else if (ui.reader.chapterIdx < b.chapters.length - 1) { ui.reader.chapterIdx++; ui.reader.pageIdx = 0; }
+        else return toast('Bạn đã đọc đến trang cuối cùng!');
+        saveReaderProgress(); render();
+      };
+      const flipPrev = () => {
+        const b = db.books.find(x => x.id === ui.reader.bookId);
+        if (ui.reader.pageIdx > 0) ui.reader.pageIdx--;
+        else if (ui.reader.chapterIdx > 0) { ui.reader.chapterIdx--; ui.reader.pageIdx = Math.max(0, b.chapters[ui.reader.chapterIdx].pages.length - 1); }
+        saveReaderProgress(); render();
+      };
+      bind('btnFlipNext', flipNext);
+      bind('btnFlipPrev', flipPrev);
+
+      // Highlight text selection to create Note
+      const selEl = document.getElementById('selectableText');
+      if (selEl) {
+        selEl.addEventListener('mouseup', () => {
+          const text = window.getSelection()?.toString().trim();
+          if (!text || text.length < 3) return;
+          if (!requireLogin('tô màu và ghi chú đoạn văn')) return;
+          const color = prompt('Chọn màu tô (gõ: vang / xanh / hong):', 'vang') || 'vang';
+          const colorKey = color.toLowerCase().includes('xanh') ? 'green' : color.toLowerCase().includes('hong') ? 'pink' : 'yellow';
+          const comment = prompt('Nhập ghi chú cho đoạn này (để trống nếu chỉ tô màu):', '') || '';
+          const u = getCurrentUser();
+          u.notes = u.notes || [];
+          u.notes.unshift({ id: Date.now(), bookId: ui.reader.bookId, chapterIdx: ui.reader.chapterIdx, pageIdx: ui.reader.pageIdx, quote: text, color: colorKey, comment });
+          saveDB();
+          toast('Đã lưu tô màu & ghi chú!');
+          render();
+        });
+      }
+
+      document.querySelectorAll('[data-del-note]').forEach(btn => btn.addEventListener('click', () => {
+        const u = getCurrentUser();
+        if (!u) return;
+        u.notes = (u.notes || []).filter(n => n.id !== Number(btn.dataset.delNote));
+        saveDB(); toast('Đã xóa ghi chú'); render();
+      }));
+
+      // Admin Events
+      document.querySelectorAll('[data-admin-tab]').forEach(b => b.addEventListener('click', () => { ui.adminTab = b.dataset.adminTab; render(); }));
+
+      bind('btnExportJson', () => {
+        const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'ben-nghe-books-backup.json';
+        a.click();
+        toast('Đã xuất file JSON backup!');
+      });
+
+      const importEl = document.getElementById('inputImportJson');
+      if (importEl) {
+        importEl.addEventListener('change', e => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(String(reader.result));
+              if (parsed.books && parsed.users) { db = parsed; saveDB(); toast('Khôi phục dữ liệu thành công!'); render(); }
+              else toast('File JSON không đúng định dạng!', 'error');
+            } catch (_) { toast('Lỗi đọc file JSON!', 'error'); }
+          };
+          reader.readAsText(f);
+        });
+      }
+
+      bind('btnAdminSaveBook', () => {
+        const title = document.getElementById('abTitle').value.trim();
+        const author = document.getElementById('abAuthor').value.trim() || 'Bến Nghé Books';
+        const categoryId = document.getElementById('abCat').value;
+        const coverInput = document.getElementById('abCover').value.trim();
+        const description = document.getElementById('abDesc').value.trim();
+        const isNew = document.getElementById('abNew').checked;
+        const isRecommended = document.getElementById('abRec').checked;
+        const rawCh = document.getElementById('abChapters').value.trim();
+        if (!title) return toast('Vui lòng nhập tên sách!', 'warn');
+
+        const chapters = rawCh
+          ? rawCh.split('===CHUONG===').map((blk, i) => {
+              const lines = blk.trim().split('\n');
+              const chTitle = lines[0]?.trim() || `Chương ${i + 1}`;
+              const body = lines.slice(1).join('\n').trim();
+              const pages = body ? body.split('---TRANG---').map(p => p.trim()).filter(Boolean) : ['Đang cập nhật nội dung...'];
+              return { id: 'c-' + Date.now() + '-' + i, title: chTitle, pages };
+            })
+          : [{ id: 'c1', title: 'Chương 1: Mở đầu', pages: ['Nội dung sách đang được biên soạn...'] }];
+
+        if (ui.editingBookId) {
+          const t = db.books.find(b => b.id === ui.editingBookId);
+          if (t) {
+            t.title = title; t.author = author; t.categoryId = categoryId;
+            if (coverInput) t.cover = coverInput;
+            t.description = description; t.isNew = isNew; t.isRecommended = isRecommended; t.chapters = chapters;
+          }
+          ui.editingBookId = null;
+          toast('Đã cập nhật sách!');
+        } else {
+          db.books.unshift({
+            id: Date.now(), title, author, categoryId, views: 0, isNew, isRecommended,
+            cover: coverInput || makeCover(title, author, '#0f3d33', '#1b1e23'),
+            banner: makeBannerSvg(title.toUpperCase(), author, '#0f3d33', '#111315', '#17b890'),
+            description: description || 'Sách điện tử miễn phí trên Bến Nghé Books.',
+            chapters
+          });
+          toast('Đã đăng sách mới!');
+        }
+        saveDB(); render();
+      });
+      bind('btnAdminCancelBook', () => { ui.editingBookId = null; render(); });
+      document.querySelectorAll('[data-a-edit-book]').forEach(b => b.addEventListener('click', () => { ui.editingBookId = Number(b.dataset.aEditBook); render(); }));
+      document.querySelectorAll('[data-a-del-book]').forEach(b => b.addEventListener('click', () => { db.books = db.books.filter(x => x.id !== Number(b.dataset.aDelBook)); saveDB(); toast('Đã xóa sách'); render(); }));
+
+      bind('btnAdminAddCat', () => {
+        const name = document.getElementById('acName').value.trim();
+        const homeLimit = Number(document.getElementById('acLimit').value || 6);
+        const showOnHome = document.getElementById('acShow').checked;
+        if (!name) return toast('Nhập tên nhóm sách!', 'warn');
+        db.categories.push({ id: 'cat-' + Date.now(), name, homeLimit, showOnHome });
+        saveDB(); toast('Đã thêm nhóm sách!'); render();
+      });
+      document.querySelectorAll('[data-a-toggle-cat]').forEach(b => b.addEventListener('click', () => {
+        const c = db.categories.find(x => x.id === b.dataset.aToggleCat);
+        if (c) { c.showOnHome = !c.showOnHome; saveDB(); render(); }
+      }));
+      document.querySelectorAll('[data-a-del-cat]').forEach(b => b.addEventListener('click', () => { db.categories = db.categories.filter(x => x.id !== b.dataset.aDelCat); saveDB(); render(); }));
+
+      document.querySelectorAll('[data-a-save-qa]').forEach(b => b.addEventListener('click', () => {
+        const q = db.qas.find(x => x.id === Number(b.dataset.aSaveQa));
+        const val = document.querySelector(`[data-qa-ans-input="${b.dataset.aSaveQa}"]`)?.value.trim();
+        if (q) { q.answer = val; saveDB(); toast('Đã lưu câu trả lời!'); render(); }
+      }));
+      document.querySelectorAll('[data-a-del-qa]').forEach(b => b.addEventListener('click', () => { db.qas = db.qas.filter(x => x.id !== Number(b.dataset.aDelQa)); saveDB(); render(); }));
+      document.querySelectorAll('[data-a-del-rev]').forEach(b => b.addEventListener('click', () => { db.reviews = db.reviews.filter(x => x.id !== Number(b.dataset.aDelRev)); saveDB(); render(); }));
+
+      bind('btnAdminSaveTopBanner', () => {
+        db.topBanner.enabled = document.getElementById('tbEnabled').checked;
+        db.topBanner.title = document.getElementById('tbTitle').value.trim();
+        db.topBanner.badge = document.getElementById('tbBadge').value.trim();
+        db.topBanner.link = document.getElementById('tbLink').value.trim();
+        db.topBanner.imageUrl = document.getElementById('tbImg').value.trim();
+        saveDB(); toast('Đã lưu Banner nhỏ!'); render();
+      });
+
+      bind('btnAdminAddSlide', () => {
+        db.heroConfig.autoPlay = document.getElementById('heroAutoPlay').checked;
+        const title = document.getElementById('hsTitle').value.trim();
+        if (!title) return toast('Nhập tiêu đề slide!', 'warn');
+        const subtitle = document.getElementById('hsSub').value.trim();
+        const cta = document.getElementById('hsCta').value.trim() || 'Đọc ngay';
+        const link = document.getElementById('hsLink').value.trim() || '#book-1';
+        const img = document.getElementById('hsImg').value.trim();
+        db.heroSlides.push({ id: Date.now(), title, subtitle, cta, link, imageUrl: img || makeBannerSvg(title, subtitle, '#14213d', '#111315', '#17b890') });
+        saveDB(); toast('Đã thêm Slide!'); render();
+      });
+      document.querySelectorAll('[data-a-del-slide]').forEach(b => b.addEventListener('click', () => {
+        if (db.heroSlides.length <= 1) return toast('Cần giữ lại ít nhất 1 slide!', 'warn');
+        db.heroSlides = db.heroSlides.filter(x => x.id !== Number(b.dataset.aDelSlide));
+        ui.carouselIdx = 0; saveDB(); render();
+      }));
+
+      bind('btnAdminAddMenu', () => {
+        const label = document.getElementById('mnLabel').value.trim();
+        const type = document.getElementById('mnType').value;
+        const target = document.getElementById('mnTarget').value.trim();
+        if (!label || !target) return toast('Nhập đủ tên và đường dẫn menu!', 'warn');
+        db.menus.push({ id: Date.now(), label, type, target });
+        saveDB(); toast('Đã thêm tag Menu!'); render();
+      });
+      document.querySelectorAll('[data-a-del-menu]').forEach(b => b.addEventListener('click', () => { db.menus = db.menus.filter(x => x.id !== Number(b.dataset.aDelMenu)); saveDB(); render(); }));
+
+      bind('btnAdminAddUser', () => {
+        const name = document.getElementById('nuName').value.trim();
+        const contact = document.getElementById('nuContact').value.trim();
+        const password = document.getElementById('nuPass').value;
+        const role = document.getElementById('nuRole').value;
+        if (!name || !contact || !password) return toast('Nhập đầy đủ thông tin!', 'warn');
+        db.users.push({ id: 'u-' + Date.now(), name, contact, password, role, likes: [], progress: {}, bookmarks: {}, notes: [] });
+        saveDB(); toast('Đã tạo tài khoản mới!'); render();
+      });
+
+      document.querySelectorAll('[data-a-do-reset]').forEach(b => b.addEventListener('click', () => {
+        const rid = Number(b.dataset.aDoReset);
+        const req = db.resetRequests.find(x => x.id === rid);
+        const newPass = document.querySelector(`[data-reset-pass-val="${rid}"]`)?.value.trim();
+        if (!req || !newPass) return toast('Nhập mật khẩu mới!', 'warn');
+        const targetUser = db.users.find(u => u.contact.toLowerCase() === req.contact.toLowerCase());
+        if (targetUser) targetUser.password = newPass;
+        db.resetRequests = db.resetRequests.filter(x => x.id !== rid);
+        saveDB(); toast('Đã đặt lại mật khẩu thành công!'); render();
+      }));
+    }
+
+    // Keyboard navigation in Flip Reader mode
+    window.addEventListener('keydown', e => {
+      if (!ui.reader || ui.reader.mode !== 'flip') return;
+      if (e.key === 'ArrowRight') document.getElementById('btnFlipNext')?.click();
+      if (e.key === 'ArrowLeft') document.getElementById('btnFlipPrev')?.click();
+      if (e.key === 'Escape') document.getElementById('btnCloseReader')?.click();
+    });
+
+    render();
+  })();
+  </script>
+</body>
+</html>
